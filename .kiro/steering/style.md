@@ -60,3 +60,14 @@ Anything produced by Demo Mode is labeled in amber, for example `SIMULATED SUBJE
 ### Screens
 
 Landing, Setup, Calibration and Dashboard use the same tokens, type and effects. Required controls stay visible and keyboard operable: the consent box, the speech checkbox, Cancel on the calibration screen, and Pause, End session and Wipe on the dashboard.
+
+## Accessibility
+
+- **Text contrast.** Text must reach 4.5:1 on the background it sits on (3:1 for text of 24 px and above). Measured on the tokens: `ink` 15.9 on `panel`, `phosphor` 14.0, `amber` 10.6, `crimson` 4.94, `phosphor-dim` 4.52.
+- **Margins are thin for two colors.** `crimson` text must sit on `panel` or `void`, never on anything lighter. `phosphor-dim` is for grids, borders and decorative lines only, never for text.
+- **Muted text.** Do not set informational text below `ink` at 60% opacity. Disabled controls are exempt.
+- **CRT effects are decorative and switchable.** Keep the vignette starting at 70% or later and no darker than 50% at the corners, and the scanlines no darker than 20%. They must stay behind the footer "CRT effects" checkbox, and switch off under `prefers-contrast: more`.
+- **Motion.** Every animation or transition needs a `motion-reduce` class or media-query fallback. Inline transitions and canvas animation must check `useReducedMotion`.
+- **Focus.** Keep the visible `phosphor` focus ring. A heading that receives focus from code (screen changes) may hide its outline with `focus:outline-none`. Interactive controls may not.
+- **State is never color alone.** Bands, alerts and statuses always carry a text label.
+- **Single-key shortcuts** must stay switchable from the footer.

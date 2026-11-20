@@ -14,7 +14,9 @@ export function LandingScreen({ compat, storedSession, onBegin, onDemo, onReview
   return (
     <main className="mx-auto flex max-w-3xl flex-col gap-5 py-6">
       <div>
-        <h1 className="font-display text-7xl text-phosphor glow">FOVEA</h1>
+        <h1 id="screen-landing" tabIndex={-1} className="font-display text-7xl text-phosphor glow focus:outline-none">
+          FOVEA
+        </h1>
         <p className="font-display text-2xl text-ink">REAL-TIME GAZE FORENSICS FOR INTERVIEW INTEGRITY</p>
       </div>
 
@@ -73,7 +75,7 @@ export function LandingScreen({ compat, storedSession, onBegin, onDemo, onReview
       </section>
 
       <div className="flex flex-wrap gap-3">
-        <button className="btn px-5 py-2.5 text-base" onClick={onBegin} autoFocus>
+        <button className="btn px-5 py-2.5 text-base" onClick={onBegin}>
           Begin setup
         </button>
         <button className="btn px-5 py-2.5 text-base" onClick={onDemo}>

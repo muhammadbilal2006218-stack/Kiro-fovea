@@ -50,7 +50,7 @@ The app has four screens, switched by state (there is no router):
    - **End session + report**: stops capture, releases the camera and builds the PDF.
    - Panels: confidence gauge, iris scope, alerts, event timeline, gaze trace, blink statistics, telemetry, transcript and the collapsible **Why?** table.
 
-Keys on the dashboard: **1** and **2** force a manual AI DETECTED or FALSE scenario, **D** opens debug tuning, **M** mutes. Forced scenarios still go through the 75% gate.
+Keys on the dashboard: **1** and **2** force a manual AI DETECTED or FALSE scenario, **D** opens debug tuning, **M** mutes. Forced scenarios still go through the 75% gate. The single-key shortcuts can be switched off with the checkbox in the footer. In capture mode you can click a face in the video to lock tracking onto it, or use the **Lock next face** and **Release lock** buttons.
 
 ## What it does
 
@@ -161,6 +161,40 @@ src/
 - **Screen capture and audio.** Zoom / Teams capture asks the browser for the shared tab's audio (`getDisplayMedia` with `audio: true`), as the original spec required, but Fovea does not analyze or record it: the video element is muted and the app only checks whether an audio track exists, to show the "NO TAB AUDIO" note. That request is not the microphone and is not controlled by the speech checkbox. If you would rather not request it, it is a one-line change in `src/capture/sources.ts`.
 - **A quiet Network tab is not proof about speech.** After the model loads, Fovea itself should make no requests, and that has not been checked in a real browser yet. With speech on, the audio transfer is made by the browser's speech service and may not appear as ordinary requests in the page's Network tab, so do not use a quiet tab to claim that no audio leaves the device.
 
+## Accessibility
+
+What is in place. It has been checked by type-check, build and a contrast calculation only. It has **not** been tested with a screen reader or an automated audit such as axe or Lighthouse.
+
+- **Keyboard.**
+  - Every control is a native button, link, checkbox, radio or select.
+  - Changing screens moves focus to the new screen's heading and updates the page title. A "Skip to live panels" link appears when focused.
+  - The report preview closes on Escape, keeps Tab inside, makes the rest of the page inert, and returns focus when closed.
+  - The debug panel (D) takes focus and gives it back, and Escape closes it. The wipe confirmation closes on Escape.
+  - Face lock works from the keyboard ("Lock next face", "Release lock") as well as by clicking the video.
+- **Single-key shortcuts** (1, 2, D, M) can be switched off from the footer (WCAG 2.1.4). They are ignored while you type in a field or a select.
+- **Announcements.**
+  - New alerts are announced assertively. The inconsistency box is also an alert.
+  - Calibration complete, pause and resume, and confidence band changes are announced politely. A band change is announced only after it has held for 1.5 s, so the screen reader is not flooded.
+  - The progress ring and meters expose their values. The event timeline has a text list of the same flagged moments. The gaze trace has a one-line text summary only.
+- **Contrast.** Computed on the token colors with a one-off script (not kept in the repo). All text pairs pass WCAG AA (4.5:1) on flat backgrounds:
+
+  | Text on `panel` | Ratio |
+  |---|---|
+  | `ink` (body) | 15.9 (16.8 on `void`) |
+  | `ink` at 80% (secondary) | 10.3 |
+  | `ink` at 60% (interim transcript) | 6.2 |
+  | `phosphor` | 14.0 |
+  | `amber` | 10.6 |
+  | `crimson` | 4.94 (close to the limit) |
+  | `phosphor-dim` | 4.52 (now used for lines and borders only, not text) |
+  | `void` on `phosphor` (pressed and hover buttons) | 14.8 |
+  | `void` on `crimson` (alert button hover) | 5.2 |
+
+  The CRT overlay darkens text near the screen edges, so real contrast there is lower than these numbers. This was not measured. To limit it, the vignette now starts at 70% and reaches 50% black only at the extreme corners, and the scanlines are lighter. Both can be turned off with the "CRT effects" checkbox in the footer, and they switch off automatically for `prefers-contrast: more`.
+- **Reduced motion** (`prefers-reduced-motion`): no flicker, no glitch (the stamp appears static), no radar sweep, no pupil or progress-ring transitions, and the gaze trace redraws every 2 seconds instead of scrolling. The timeline chart redraws once a second, which is not animation.
+
+Not done: no screen reader pass, no automated audit, the PDF itself is not tagged for accessibility, and the PDF viewer inside the preview is outside the focus trap (use **Download PDF**). Text drawn over live video, such as the PAUSED overlay, depends on the video behind it.
+
 ## Acceptance status
 
 | Criterion | Status |
@@ -181,7 +215,11 @@ src/
 - Chrome shares audio only when a tab is shared. Window sharing has no audio, and the app says so.
 - Pause keeps the camera on. Resuming clears the live engine state and the recent sample buffer, so claim history (for contradictions) and the alert cooldown restart after a pause. Pause is not available in demo mode.
 - Tested against Chrome and Edge desktop only. Other browsers get a compatibility notice.
-- The first-load budget (under 3 s) has not been measured. The model and the PDF code are lazy-loaded, and the initial JS bundle was about 79 kB gzipped at the last build.
+- The first-load budget (under 3 s) has **not been measured in a browser**. From the production build output:
+  - **First page load:** about 133 kB transferred (JS 80 kB gzipped, CSS 4 kB gzipped, three font files 48 kB). The built `index.html` references only the main script and stylesheet.
+  - **Lazy-loaded, not part of it:** MediaPipe (41 kB gzipped) loads when you press Start, and the PDF code (122 kB gzipped plus its optional chunks) loads at End session.
+  - **Model files:** the face model and WASM are about 15 MB uncompressed (3.7 MB model plus an 11 MB WASM file) and also load at Start. So time to first tracking depends on the connection and on whether the host compresses WASM.
+  - **To measure it:** run `npm run build && npm run preview`, then use DevTools Lighthouse or Performance with network throttling.
 - The UI screens have type-check and build coverage only. There are no component or end-to-end tests, and nothing has been run in a real browser.
 
 ## License

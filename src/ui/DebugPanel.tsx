@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { getConfig, getConfigValue, resetConfig, setConfigValue, subscribeConfig } from '../fusion/configStore';
 
 interface Slider {
@@ -28,14 +28,26 @@ const SLIDERS: Slider[] = [
 
 export function DebugPanel({ onClose }: { onClose: () => void }) {
   useSyncExternalStore(subscribeConfig, getConfig);
+  const closeRef = useRef<HTMLButtonElement>(null);
+
+  // Opened from the keyboard (D): move focus into the panel, and give it back to where it was on close.
+  useEffect(() => {
+    const prev = document.activeElement as HTMLElement | null;
+    closeRef.current?.focus();
+    return () => prev?.focus?.();
+  }, []);
+
   return (
     <aside
       className="panel fixed bottom-2 right-2 z-40 max-h-[80vh] w-80 overflow-y-auto border-amber p-3 text-xs"
       aria-label="Debug tuning panel"
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') onClose();
+      }}
     >
       <div className="mb-2 flex items-center justify-between">
         <h2 className="font-display text-xl text-amber">DEBUG TUNING</h2>
-        <button className="btn px-2 py-0.5 text-xs" onClick={onClose}>
+        <button ref={closeRef} className="btn px-2 py-0.5 text-xs" onClick={onClose}>
           Close (D)
         </button>
       </div>

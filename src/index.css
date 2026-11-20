@@ -40,12 +40,13 @@
       to bottom,
       rgb(0 0 0 / 0) 0,
       rgb(0 0 0 / 0) 2px,
-      rgb(0 0 0 / 0.26) 3px,
+      rgb(0 0 0 / 0.2) 3px,
       rgb(0 0 0 / 0) 4px
     );
   }
   .crt-vignette {
-    background: radial-gradient(ellipse at center, rgb(0 0 0 / 0) 55%, rgb(0 0 0 / 0.7) 100%);
+    /* Starts late and stays light, so text near the edges keeps its contrast. */
+    background: radial-gradient(ellipse at center, rgb(0 0 0 / 0) 70%, rgb(0 0 0 / 0.5) 100%);
   }
   .crt-flicker {
     animation: crt-flicker 7s infinite;
@@ -117,6 +118,14 @@
   100% {
     text-shadow: 0 0 10px rgb(255 23 68 / 0.6);
     clip-path: inset(0 0 0 0);
+  }
+}
+
+/* Users who ask for more contrast get no scanlines or vignette. */
+@media (prefers-contrast: more) {
+  .crt-scanlines,
+  .crt-vignette {
+    display: none;
   }
 }
 

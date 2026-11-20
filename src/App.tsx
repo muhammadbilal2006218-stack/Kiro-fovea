@@ -60,6 +60,14 @@ type Screen = 'landing' | 'setup' | 'calibration' | 'dashboard';
 const SOURCE_LABEL: Record<SourceKind, string> = { webcam: 'Local webcam', screen: 'Zoom / Teams capture' };
 const DEMO_SOURCE = 'Demo scenario (simulated data)';
 
+const SCREEN_TITLE: Record<Screen, string> = {
+  landing: 'Fovea | Real-Time Gaze Forensics',
+  setup: 'Setup | Fovea',
+  calibration: 'Calibrating baseline | Fovea',
+  dashboard: 'Dashboard | Fovea',
+};
+const BAND_WORD = { NORMAL: 'Normal', SUSPICIOUS: 'Suspicious', ALERT: 'Alert' } as const;
+
 export default function App() {
   const compat = useMemo(() => detectCompat(), []);
   const [screen, setScreen] = useState<Screen>('landing');
@@ -87,6 +95,10 @@ export default function App() {
   const [contradiction, setContradiction] = useState<Contradiction | null>(null);
   const [debug, setDebug] = useState(false);
   const [muted, setMuted] = useState(false);
+  const [crtOn, setCrtOn] = useState(true);
+  // Single-character shortcuts can be switched off (WCAG 2.1.4).
+  const [shortcutsOn, setShortcutsOn] = useState(true);
+  const [announcement, setAnnouncement] = useState('');
   // Opt-in speech analysis, chosen on the setup screen. Session state only (never persisted). Off by default.
   const [speechEnabled, setSpeechEnabled] = useState(false);
   const [stampAlert, setStampAlert] = useState<{ id: string; type: AlertType } | null>(null);
@@ -130,6 +142,10 @@ export default function App() {
   speechEnabledRef.current = speechEnabled;
   /** True while the current calibration is the first one of a session (cancelling then discards the session). */
   const firstRunRef = useRef(true);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const wipeBtnRef = useRef<HTMLButtonElement>(null);
+  const firstScreenRef = useRef(true);
+  const prevBandRef = useRef<string | null>(null);
 
   // Recover data left from before a reload.
   useEffect(() => {
@@ -179,8 +195,47 @@ export default function App() {
 
   // Calibration finished (the tracker froze a baseline): move on to the dashboard.
   useEffect(() => {
-    if (screen === 'calibration' && track?.baseline) setScreen('dashboard');
+    if (screen === 'calibration' && track?.baseline) {
+      setScreen('dashboard');
+      setAnnouncement('Calibration complete. Live dashboard.');
+    }
   }, [screen, track?.baseline]);
+
+  // Screen change: update the page title and move focus to the new screen's heading, so keyboard and
+  // screen reader users are not left on an element that has just been removed.
+  useEffect(() => {
+    document.title = SCREEN_TITLE[screen];
+    if (firstScreenRef.current) {
+      firstScreenRef.current = false;
+      return;
+    }
+    document.getElementById(`screen-${screen}`)?.focus();
+  }, [screen]);
+
+  // Announce confidence band changes politely, once the new band has held for a moment (no per-tick chatter).
+  const band = engineState?.band;
+  const bandTracked = screen === 'dashboard' && !!engineState && !engineState.calibrating;
+  useEffect(() => {
+    if (!bandTracked || !band) {
+      prevBandRef.current = null;
+      return;
+    }
+    if (prevBandRef.current === null) {
+      prevBandRef.current = band;
+      return;
+    }
+    if (prevBandRef.current === band) return;
+    const id = setTimeout(() => {
+      prevBandRef.current = band;
+      setAnnouncement(`Confidence band: ${BAND_WORD[band]}.`);
+    }, 1500);
+    return () => clearTimeout(id);
+  }, [band, bandTracked]);
+
+  // While the report preview is open, make the rest of the page inert so focus cannot leave the dialog.
+  useEffect(() => {
+    contentRef.current?.toggleAttribute('inert', previewOpen);
+  }, [previewOpen]);
 
   const stopSpeech = useCallback(() => {
     speechRef.current?.stop();
@@ -413,6 +468,7 @@ export default function App() {
     stopLoopRef.current = null;
     stopSpeech(); // do not keep sending microphone audio to the speech service while paused
     setPaused(true);
+    setAnnouncement('Analysis paused. The camera stays on.');
   }, [phase, paused, demoOn, stopSpeech]);
 
   const resume = useCallback(() => {
@@ -426,6 +482,7 @@ export default function App() {
     startSpeech();
     stopLoopRef.current = startFrameLoop(opts);
     setPaused(false);
+    setAnnouncement('Analysis resumed.');
   }, [paused, startSpeech]);
 
   /** Demo Mode: replay the scripted scenario through the real detectors, fusion and alert gate. */
@@ -657,8 +714,16 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
+      if (!shortcutsOn) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (el && ((el.tagName === 'INPUT' && (el as HTMLInputElement).type !== 'range') || el.tagName === 'TEXTAREA')) return;
+      if (
+        el &&
+        ((el.tagName === 'INPUT' && (el as HTMLInputElement).type !== 'range') ||
+          el.tagName === 'TEXTAREA' ||
+          el.tagName === 'SELECT' ||
+          el.isContentEditable)
+      )
+        return;
       const k = e.key.toLowerCase();
       if (k === 'd') setDebug((v) => !v);
       else if (k === 'm') toggleMute();
@@ -667,7 +732,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [live, paused, screen, toggleMute]);
+  }, [live, paused, screen, shortcutsOn, toggleMute]);
 
   const onStageClick = (e: React.MouseEvent<HTMLDivElement>) => {
     const rect = stageRef.current?.getBoundingClientRect();
@@ -682,6 +747,15 @@ export default function App() {
     () => (originRef.current !== null ? performance.now() - originRef.current : (storeRef.current.meta?.durationMs ?? 0)),
     [],
   );
+
+  // Keyboard alternative to clicking a face in the video: lock the next detected face, or release the lock.
+  const lockNextFace = useCallback(() => {
+    const boxes = track?.faceBoxes ?? [];
+    if (boxes.length === 0) return;
+    const next = boxes[((track?.trackedIndex ?? -1) + 1) % boxes.length];
+    trackerRef.current.requestLock([next.x + next.w / 2, next.y + next.h / 2]);
+  }, [track]);
+  const releaseFaceLock = useCallback(() => trackerRef.current.releaseLock(), []);
 
   const running = phase === 'running';
   const isCal = screen === 'calibration';
@@ -711,11 +785,17 @@ export default function App() {
             : 'stopped';
 
   return (
-    <div className="mx-auto flex min-h-full max-w-7xl flex-col gap-4 p-4">
-      <CrtOverlay />
-      {previewOpen && report && (
-        <ReportPreview blob={report.blob} filename={report.filename} onClose={() => setPreviewOpen(false)} />
+    <>
+      {showLive && (
+        <a
+          href="#live-main"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-50 focus:border focus:border-phosphor focus:bg-void focus:px-3 focus:py-2 focus:text-phosphor"
+        >
+          Skip to live panels
+        </a>
       )}
+      <div ref={contentRef} className="mx-auto flex min-h-full max-w-7xl flex-col gap-4 p-4">
+      {crtOn && <CrtOverlay />}
 
       {screen === 'landing' && (
         <LandingScreen
@@ -762,7 +842,9 @@ export default function App() {
 
       {isCal && (
         <header>
-          <h1 className="font-display text-4xl text-phosphor glow">CALIBRATING BASELINE</h1>
+          <h1 id="screen-calibration" tabIndex={-1} className="font-display text-4xl text-phosphor glow focus:outline-none">
+            CALIBRATING BASELINE
+          </h1>
           <p className="text-sm text-ink/80">Measuring this person&apos;s normal blink rate and gaze spread. No scores or alerts yet.</p>
         </header>
       )}
@@ -771,7 +853,9 @@ export default function App() {
         <>
           <header className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h1 className="font-display text-5xl text-phosphor glow">FOVEA</h1>
+              <h1 id="screen-dashboard" tabIndex={-1} className="font-display text-5xl text-phosphor glow focus:outline-none">
+                FOVEA
+              </h1>
               <p className="text-sm text-ink/80">Real-time gaze forensics. Video is analyzed in this browser.</p>
             </div>
             <div className="flex flex-col items-end gap-1">
@@ -787,7 +871,7 @@ export default function App() {
             </div>
           </header>
 
-          <div role="toolbar" aria-label="Session controls" className="panel flex flex-wrap items-center gap-2 p-2">
+          <div role="group" aria-label="Session controls" className="panel flex flex-wrap items-center gap-2 p-2">
             <button
               className="btn"
               disabled={!canStart}
@@ -817,6 +901,7 @@ export default function App() {
                 Exit demo
               </button>
             )}
+            {demoOn && <span className="text-xs text-ink/80">Pause is not available in demo mode.</span>}
 
             <span className="mx-1 hidden h-6 border-l border-phosphor-dim sm:inline-block" aria-hidden="true" />
 
@@ -824,16 +909,37 @@ export default function App() {
               Preview report
             </button>
             {!confirmWipe ? (
-              <button className="btn btn-alert" disabled={session === 'none' && !live} onClick={() => setConfirmWipe(true)}>
+              <button
+                ref={wipeBtnRef}
+                className="btn btn-alert"
+                disabled={session === 'none' && !live}
+                onClick={() => setConfirmWipe(true)}
+              >
                 Wipe session data
               </button>
             ) : (
-              <span role="alertdialog" aria-label="Confirm wipe" className="flex items-center gap-2 border border-crimson px-2 py-1 text-sm">
+              <span
+                role="alertdialog"
+                aria-label="Confirm wipe"
+                className="flex items-center gap-2 border border-crimson px-2 py-1 text-sm"
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    setConfirmWipe(false);
+                    requestAnimationFrame(() => wipeBtnRef.current?.focus());
+                  }
+                }}
+              >
                 Erase all events, photos and the timeline?
                 <button className="btn btn-alert" onClick={() => void wipe()} autoFocus>
                   Confirm wipe
                 </button>
-                <button className="btn" onClick={() => setConfirmWipe(false)}>
+                <button
+                  className="btn"
+                  onClick={() => {
+                    setConfirmWipe(false);
+                    requestAnimationFrame(() => wipeBtnRef.current?.focus());
+                  }}
+                >
                   Cancel
                 </button>
               </span>
@@ -915,7 +1021,17 @@ export default function App() {
             <InfoNote>NO TAB AUDIO: share a browser tab to include audio. Continuing with video only.</InfoNote>
           )}
           {running && !paused && kind === 'screen' && (
-            <InfoNote>Click a face to lock tracking onto it. The largest face is tracked by default.</InfoNote>
+            <div role="group" aria-label="Face lock" className="panel flex flex-wrap items-center gap-2 p-2 text-sm">
+              <span className="text-ink/80">
+                Tracking the largest face by default. Click a face in the video, or use the buttons:
+              </span>
+              <button className="btn" disabled={(track?.faceBoxes.length ?? 0) < 1} onClick={lockNextFace}>
+                Lock next face
+              </button>
+              <button className="btn" disabled={!track?.locked} onClick={releaseFaceLock}>
+                Release lock
+              </button>
+            </div>
           )}
           {speechOff && (
             <InfoNote>
@@ -935,7 +1051,11 @@ export default function App() {
         One grid serves the calibration and dashboard screens. The video stage is its first child in both, so
         it is never remounted (the frame loop holds the video element). It is hidden on landing and setup.
       */}
-      <main className={showLive ? 'grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-12' : 'hidden'}>
+      <main
+        id="live-main"
+        tabIndex={-1}
+        className={showLive ? 'grid grid-cols-1 gap-4 focus:outline-none md:grid-cols-2 lg:grid-cols-12' : 'hidden'}
+      >
         <div
           ref={stageRef}
           className={`panel relative w-full cursor-crosshair self-start overflow-hidden md:col-span-2 ${
@@ -975,7 +1095,7 @@ export default function App() {
             </div>
           )}
           {phase === 'idle' && !demoOn && (
-            <p className="absolute inset-0 flex items-center justify-center text-center text-phosphor-dim">
+            <p className="absolute inset-0 flex items-center justify-center text-center text-ink/80">
               NO SIGNAL. PRESS START OR CHOOSE A SOURCE.
             </p>
           )}
@@ -1044,14 +1164,46 @@ export default function App() {
         )}
       </main>
 
-      {isDash && (
-        <footer className="pb-2 text-xs text-ink/80">
-          Keys: <kbd>1</kbd> force AI DETECTED scenario, <kbd>2</kbd> force FALSE scenario, <kbd>D</kbd> debug tuning,{' '}
-          <kbd>M</kbd> mute. Forced scenarios still need smoothed confidence above 75%.
-        </footer>
-      )}
+      <footer className="flex flex-wrap items-center gap-x-6 gap-y-2 pb-2 text-xs text-ink/80">
+        {isDash && (
+          <span>
+            Keys: <kbd>1</kbd> force AI DETECTED scenario, <kbd>2</kbd> force FALSE scenario, <kbd>D</kbd> debug
+            tuning, <kbd>M</kbd> mute. Forced scenarios still need smoothed confidence above 75%.
+          </span>
+        )}
+        {isDash && (
+          <label className="flex cursor-pointer items-center gap-2">
+            <input
+              type="checkbox"
+              className="h-4 w-4 accent-phosphor"
+              checked={shortcutsOn}
+              onChange={(e) => setShortcutsOn(e.target.checked)}
+            />
+            Single-key shortcuts (1, 2, D, M)
+          </label>
+        )}
+        <label className="flex cursor-pointer items-center gap-2">
+          <input
+            type="checkbox"
+            className="h-4 w-4 accent-phosphor"
+            checked={crtOn}
+            onChange={(e) => setCrtOn(e.target.checked)}
+          />
+          CRT effects (scanlines and vignette)
+        </label>
+      </footer>
 
       {debug && <DebugPanel onClose={() => setDebug(false)} />}
-    </div>
+      </div>
+
+      {previewOpen && report && (
+        <ReportPreview blob={report.blob} filename={report.filename} onClose={() => setPreviewOpen(false)} />
+      )}
+
+      {/* Polite announcements for screen readers: band changes, pause and resume, calibration complete. */}
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {announcement}
+      </div>
+    </>
   );
 }

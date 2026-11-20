@@ -13,7 +13,7 @@ export function AlertBanner({ alerts, originMs }: { alerts: AlertEvent[]; origin
   return (
     <section aria-label="Alerts" className="panel p-3">
       <h2 className="font-display text-2xl text-phosphor glow">ALERTS</h2>
-      <div role="alert" aria-live="assertive" className="text-sm">
+      <div role="alert" aria-live="assertive" aria-atomic="true" className="text-sm">
         {last ? (
           <p className="text-crimson">
             {LABEL[last.type]} at {Math.round(last.confidence)}%. {WHY[last.type]}

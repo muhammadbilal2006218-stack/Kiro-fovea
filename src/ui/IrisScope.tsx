@@ -1,4 +1,5 @@
 import type { Band, GazeSample } from './contract';
+import { useReducedMotion } from './useReducedMotion';
 import { colors } from '../theme/tokens';
 
 interface Props {
@@ -13,6 +14,7 @@ const RING_COLOR = { NORMAL: colors.phosphor, SUSPICIOUS: colors.amber, ALERT: c
 
 /** Large circular iris-scope. The pupil dilates with detected eye openness. */
 export function IrisScope({ sample, calibrating, band }: Props) {
+  const reduced = useReducedMotion();
   const openness = sample ? clamp(sample.openness, 0, 1.2) : 0.5;
   const pupil = 12 + openness * 26;
   const gx = sample ? clamp(sample.gx, -1, 1) * 22 : 0;
@@ -64,7 +66,7 @@ export function IrisScope({ sample, calibrating, band }: Props) {
             fill={colors.void}
             stroke={colors.phosphor}
             strokeWidth="1.5"
-            style={{ transition: 'r 90ms linear, cx 90ms linear, cy 90ms linear' }}
+            style={{ transition: reduced ? 'none' : 'r 90ms linear, cx 90ms linear, cy 90ms linear' }}
           />
           <line x1="86" y1="100" x2="114" y2="100" stroke={colors.phosphor} strokeWidth="1" opacity="0.6" />
           <line x1="100" y1="86" x2="100" y2="114" stroke={colors.phosphor} strokeWidth="1" opacity="0.6" />

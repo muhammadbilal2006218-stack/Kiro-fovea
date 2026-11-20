@@ -70,7 +70,9 @@ export function SetupScreen(p: Props) {
   return (
     <main className="mx-auto flex max-w-3xl flex-col gap-4 py-4">
       <div>
-        <h1 className="font-display text-5xl text-phosphor glow">SETUP</h1>
+        <h1 id="screen-setup" tabIndex={-1} className="font-display text-5xl text-phosphor glow focus:outline-none">
+          SETUP
+        </h1>
         <p className="text-sm text-ink/80">Choose a source, decide on speech, and confirm consent. Then calibration starts.</p>
       </div>
 

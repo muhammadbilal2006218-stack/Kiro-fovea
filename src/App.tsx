@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FaceLandmarker } from '@mediapipe/tasks-vision';
 import { AlertAudio } from './audio/alertAudio';
 import { detectCompat } from './capture/compat';
-import { startFrameLoop, type LoopStats } from './capture/frameLoop';
+import { startFrameLoop, type FrameLoopOptions, type LoopStats } from './capture/frameLoop';
 import {
   CaptureError,
   listCameras,
@@ -34,15 +34,18 @@ import { loadLandmarker, type Delegate } from './tracking/modelLoader';
 import { drawOverlay } from './tracking/overlay';
 import { Tracker, type TrackOutput } from './tracking/tracker';
 import { AlertBanner } from './ui/AlertBanner';
+import { BlinkStats } from './ui/BlinkStats';
 import { CalibrationPanel, type CalibrationStep } from './ui/CalibrationPanel';
 import { CrtOverlay } from './ui/CrtOverlay';
 import { DebugPanel } from './ui/DebugPanel';
 import { EkgTrace } from './ui/EkgTrace';
+import { EventTimeline } from './ui/EventTimeline';
 import { Gauge } from './ui/Gauge';
 import { IrisScope } from './ui/IrisScope';
 import { LandingScreen } from './ui/LandingScreen';
 import { CompatNotice, ErrorState, InfoNote } from './ui/Notices';
 import { ReportPreview } from './ui/ReportPreview';
+import { SessionTimer, type RunState } from './ui/SessionTimer';
 import { SetupScreen, type SetupSource } from './ui/SetupScreen';
 import { Stamp } from './ui/Stamp';
 import { TelemetryPanel } from './ui/TelemetryPanel';
@@ -67,6 +70,7 @@ export default function App() {
   const [checkingCamera, setCheckingCamera] = useState(false);
 
   const [phase, setPhase] = useState<Phase>('idle');
+  const [paused, setPaused] = useState(false);
   const [kind, setKind] = useState<SourceKind | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [hasAudio, setHasAudio] = useState(true);
@@ -111,6 +115,8 @@ export default function App() {
   const audioRef = useRef(new AlertAudio());
   const speechRef = useRef<SpeechListener | null>(null);
   const stopLoopRef = useRef<(() => void) | null>(null);
+  /** The options of the running frame loop, kept so Resume can restart it without recalibrating. */
+  const loopOptsRef = useRef<FrameLoopOptions | null>(null);
   const unwatchRef = useRef<(() => void) | null>(null);
   const demoRef = useRef<DemoPlayer | null>(null);
   const demoRafRef = useRef(0);
@@ -195,6 +201,7 @@ export default function App() {
   const teardown = useCallback(() => {
     stopLoopRef.current?.();
     stopLoopRef.current = null;
+    loopOptsRef.current = null;
     unwatchRef.current?.();
     unwatchRef.current = null;
     stopSpeech();
@@ -209,6 +216,7 @@ export default function App() {
     runIdRef.current++;
     teardown();
     setPhase('idle');
+    setPaused(false);
     setTrack(null);
     setStats(null);
   }, [teardown]);
@@ -280,6 +288,7 @@ export default function App() {
       setTrack(null);
       setEngineState(null);
       setKind(source);
+      setPaused(false);
       setPhase('loading');
       // Every start measures a fresh baseline, so it always begins on the calibration screen.
       setScreen('calibration');
@@ -302,6 +311,7 @@ export default function App() {
           runIdRef.current++; // also cancels a start that is still loading the model
           teardown();
           setPhase('idle');
+          setPaused(false);
           setError('SIGNAL LOST. The camera or shared window stopped. Select a source to continue.');
           setScreen(originRef.current !== null ? 'dashboard' : 'setup');
         });
@@ -344,7 +354,7 @@ export default function App() {
         startSpeech();
 
         const lm = landmarkerRef.current.lm;
-        stopLoopRef.current = startFrameLoop({
+        const loopOpts: FrameLoopOptions = {
           video,
           onStats: setStats,
           process: (frame, t) => {
@@ -380,7 +390,9 @@ export default function App() {
               setContradiction(es.contradiction);
             }
           },
-        });
+        };
+        loopOptsRef.current = loopOpts;
+        stopLoopRef.current = startFrameLoop(loopOpts);
         setPhase('running');
       } catch (e) {
         if (runId !== runIdRef.current) return;
@@ -393,6 +405,28 @@ export default function App() {
     },
     [teardown, startSpeech, captureEvidence],
   );
+
+  /** Pause analysis. The camera and the calibrated baseline are kept, so resuming needs no recalibration. */
+  const pause = useCallback(() => {
+    if (phase !== 'running' || paused || demoOn) return;
+    stopLoopRef.current?.();
+    stopLoopRef.current = null;
+    stopSpeech(); // do not keep sending microphone audio to the speech service while paused
+    setPaused(true);
+  }, [phase, paused, demoOn, stopSpeech]);
+
+  const resume = useCallback(() => {
+    const opts = loopOptsRef.current;
+    if (!paused || !opts || !sessionRef.current) return;
+    // Drop live state from before the break so stale data cannot raise an alert. The session record
+    // (events, timeline) and the baseline are untouched.
+    engineRef.current.reset();
+    trackerRef.current.samples.length = 0;
+    lastTimelineRef.current = -Infinity;
+    startSpeech();
+    stopLoopRef.current = startFrameLoop(opts);
+    setPaused(false);
+  }, [paused, startSpeech]);
 
   /** Demo Mode: replay the scripted scenario through the real detectors, fusion and alert gate. */
   const startDemo = useCallback(async () => {
@@ -628,20 +662,26 @@ export default function App() {
       const k = e.key.toLowerCase();
       if (k === 'd') setDebug((v) => !v);
       else if (k === 'm') toggleMute();
-      else if (k === '1' && live && screen === 'dashboard') engineRef.current.force('AI_DETECTED', performance.now());
-      else if (k === '2' && live && screen === 'dashboard') engineRef.current.force('FALSE', performance.now());
+      else if (k === '1' && live && !paused && screen === 'dashboard') engineRef.current.force('AI_DETECTED', performance.now());
+      else if (k === '2' && live && !paused && screen === 'dashboard') engineRef.current.force('FALSE', performance.now());
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [live, screen, toggleMute]);
+  }, [live, paused, screen, toggleMute]);
 
   const onStageClick = (e: React.MouseEvent<HTMLDivElement>) => {
     const rect = stageRef.current?.getBoundingClientRect();
-    if (!rect || phase !== 'running') return;
+    if (!rect || phase !== 'running' || paused) return;
     trackerRef.current.requestLock([(e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height]);
   };
 
   const getSamples = useCallback(() => demoRef.current?.buffer ?? trackerRef.current.samples, []);
+  const getPoints = useCallback(() => storeRef.current.timeline, []);
+  /** Session clock: wall time since the session began (matches event times and the report length). */
+  const getElapsedMs = useCallback(
+    () => (originRef.current !== null ? performance.now() - originRef.current : (storeRef.current.meta?.durationMs ?? 0)),
+    [],
+  );
 
   const running = phase === 'running';
   const isCal = screen === 'calibration';
@@ -655,12 +695,23 @@ export default function App() {
   const calibrating = !engineState || engineState.calibrating;
   const calStep: CalibrationStep = demoOn ? 'measuring' : phase === 'loading' ? 'loading' : !track?.sample ? 'waiting' : 'measuring';
   // Only a real fault when the user asked for speech. A deliberate "off" is shown as a neutral status.
-  const speechOff = running && speechEnabled && speech.status !== 'listening';
+  const speechOff = running && !paused && speechEnabled && speech.status !== 'listening';
   const sourcesBlocked = !consented || phase === 'loading' || session === 'ended' || building || demoOn;
-  const demoBlocked = !consented || building || phase === 'loading' || running || (session !== 'none' && !demoOn);
+  const canStart = phase === 'idle' && !demoOn && session === 'active' && !building;
+  const runState: RunState = demoOn
+    ? 'demo'
+    : paused
+      ? 'paused'
+      : phase === 'loading'
+        ? 'loading'
+        : running
+          ? 'live'
+          : session === 'ended'
+            ? 'ended'
+            : 'stopped';
 
   return (
-    <div className="mx-auto flex min-h-full max-w-6xl flex-col gap-4 p-4">
+    <div className="mx-auto flex min-h-full max-w-7xl flex-col gap-4 p-4">
       <CrtOverlay />
       {previewOpen && report && (
         <ReportPreview blob={report.blob} filename={report.filename} onClose={() => setPreviewOpen(false)} />
@@ -718,12 +769,15 @@ export default function App() {
 
       {isDash && (
         <>
-          <header className="flex flex-wrap items-center justify-between gap-3">
+          <header className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h1 className="font-display text-5xl text-phosphor glow">FOVEA</h1>
               <p className="text-sm text-ink/80">Real-time gaze forensics. Video is analyzed in this browser.</p>
+            </div>
+            <div className="flex flex-col items-end gap-1">
+              <SessionTimer getElapsedMs={getElapsedMs} state={runState} />
               <span
-                className={`mt-1 inline-block border px-2 py-0.5 text-xs uppercase tracking-wider ${
+                className={`inline-block border px-2 py-0.5 text-xs uppercase tracking-wider ${
                   speechEnabled && !demoOn ? 'border-amber text-amber' : 'border-phosphor-dim text-ink/80'
                 }`}
                 aria-label={speechEnabled && !demoOn ? 'Speech analysis on' : 'Speech analysis off'}
@@ -731,64 +785,41 @@ export default function App() {
                 {speechEnabled && !demoOn ? 'SPEECH ON' : 'SPEECH OFF'}
               </span>
             </div>
-            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Input source">
-              <button
-                className="btn"
-                disabled={sourcesBlocked || !compat.getUserMedia}
-                aria-pressed={running && kind === 'webcam'}
-                onClick={() => start('webcam', deviceId || undefined)}
-              >
-                Local webcam
-              </button>
-              <button
-                className="btn"
-                disabled={sourcesBlocked || !compat.getDisplayMedia}
-                aria-pressed={running && kind === 'screen'}
-                onClick={() => start('screen')}
-              >
-                Zoom / Teams capture
-              </button>
-              {kind === 'webcam' && cameras.length > 1 && (
-                <label className="text-sm">
-                  <span className="sr-only">Camera</span>
-                  <select
-                    className="border border-phosphor-dim bg-panel px-2 py-1.5 text-sm text-ink"
-                    value={deviceId}
-                    onChange={(e) => {
-                      setDeviceId(e.target.value);
-                      start('webcam', e.target.value);
-                    }}
-                  >
-                    {cameras.map((c, i) => (
-                      <option key={c.deviceId} value={c.deviceId}>
-                        {c.label || `Camera ${i + 1}`}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              <button className="btn btn-alert" disabled={phase === 'idle'} onClick={stop}>
-                Stop
-              </button>
-              <button
-                className="btn"
-                aria-pressed={demoOn}
-                disabled={demoBlocked}
-                onClick={() => (demoOn ? void wipe() : void startDemo())}
-                title="Replay a scripted scenario with no camera or microphone"
-              >
-                {demoOn ? 'Exit demo' : 'Demo mode'}
-              </button>
-              <button className="btn" aria-pressed={muted} onClick={toggleMute} title="Mute alert sounds (M)">
-                {muted ? 'Sound off' : 'Sound on'}
-              </button>
-            </div>
           </header>
 
-          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Session">
-            <button className="btn" disabled={session === 'none' || building || phase === 'loading'} onClick={() => void endSession()}>
+          <div role="toolbar" aria-label="Session controls" className="panel flex flex-wrap items-center gap-2 p-2">
+            <button
+              className="btn"
+              disabled={!canStart}
+              onClick={() => void start(kind ?? 'webcam', deviceId || undefined)}
+              title="Restart capture from the chosen source. This re-runs the 10 second calibration."
+            >
+              Start
+            </button>
+            <button
+              className="btn"
+              aria-pressed={paused}
+              disabled={!running || demoOn || building}
+              onClick={paused ? resume : pause}
+              title={demoOn ? 'Not available in demo mode' : 'Pause analysis. The camera and baseline are kept.'}
+            >
+              {paused ? 'Resume' : 'Pause'}
+            </button>
+            <button
+              className="btn"
+              disabled={session === 'none' || building || phase === 'loading'}
+              onClick={() => void endSession()}
+            >
               {building ? 'Building report...' : 'End session + report'}
             </button>
+            {demoOn && (
+              <button className="btn btn-alert" onClick={() => void wipe()} title="Leave demo mode and discard the simulated session">
+                Exit demo
+              </button>
+            )}
+
+            <span className="mx-1 hidden h-6 border-l border-phosphor-dim sm:inline-block" aria-hidden="true" />
+
             <button className="btn" disabled={!report} onClick={() => setPreviewOpen(true)}>
               Preview report
             </button>
@@ -807,10 +838,54 @@ export default function App() {
                 </button>
               </span>
             )}
-            <span className="text-sm text-ink/80" aria-live="polite">
+            <button className="btn" aria-pressed={muted} onClick={toggleMute} title="Mute alert sounds (M)">
+              {muted ? 'Sound off' : 'Sound on'}
+            </button>
+            <span className="ml-auto text-sm text-ink/80" aria-live="polite">
               {session !== 'none' ? `${eventCount} flagged event${eventCount === 1 ? '' : 's'} stored on this device` : ''}
             </span>
           </div>
+
+          {!demoOn && (
+            <div className="flex flex-wrap items-center gap-2 text-sm" role="group" aria-label="Input source">
+              <span className="text-ink/80">Source (switching re-runs calibration):</span>
+              <button
+                className="btn"
+                disabled={sourcesBlocked || !compat.getUserMedia}
+                aria-pressed={running && kind === 'webcam'}
+                onClick={() => start('webcam', deviceId || undefined)}
+              >
+                Local webcam
+              </button>
+              <button
+                className="btn"
+                disabled={sourcesBlocked || !compat.getDisplayMedia}
+                aria-pressed={running && kind === 'screen'}
+                onClick={() => start('screen')}
+              >
+                Zoom / Teams capture
+              </button>
+              {kind === 'webcam' && cameras.length > 1 && (
+                <label>
+                  <span className="sr-only">Camera</span>
+                  <select
+                    className="border border-phosphor-dim bg-panel px-2 py-1.5 text-sm text-ink"
+                    value={deviceId}
+                    onChange={(e) => {
+                      setDeviceId(e.target.value);
+                      start('webcam', e.target.value);
+                    }}
+                  >
+                    {cameras.map((c, i) => (
+                      <option key={c.deviceId} value={c.deviceId}>
+                        {c.label || `Camera ${i + 1}`}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
+          )}
 
           <CompatNotice compat={compat} />
           {error && <ErrorState message={error} onRetry={kind && session !== 'ended' ? () => start(kind, deviceId || undefined) : undefined} />}
@@ -818,6 +893,13 @@ export default function App() {
             <InfoNote>
               DEMO MODE: scripted simulation, not a real person. No camera or microphone is used. {demoPhase}{' '}
               ({Math.round(demoProgress * 100)}%)
+            </InfoNote>
+          )}
+          {paused && (
+            <InfoNote>
+              PAUSED: analysis and speech recognition are stopped, but the camera stays on so you can resume without
+              recalibrating. Resuming clears the live signal state, not the session record. Use End session to release
+              the camera.
             </InfoNote>
           )}
           {recovered && session === 'ended' && !report && (
@@ -832,7 +914,7 @@ export default function App() {
           {running && kind === 'screen' && !hasAudio && (
             <InfoNote>NO TAB AUDIO: share a browser tab to include audio. Continuing with video only.</InfoNote>
           )}
-          {running && kind === 'screen' && (
+          {running && !paused && kind === 'screen' && (
             <InfoNote>Click a face to lock tracking onto it. The largest face is tracked by default.</InfoNote>
           )}
           {speechOff && (
@@ -840,7 +922,7 @@ export default function App() {
               NO TRANSCRIPT: VISUAL SIGNALS ONLY. {speech.detail ?? 'Speech recognition is not running.'}
             </InfoNote>
           )}
-          {running && speechEnabled && speech.status === 'listening' && (
+          {running && !paused && speechEnabled && speech.status === 'listening' && (
             <InfoNote>
               Video and eye-tracking analysis run entirely in your browser. Nothing is uploaded. Because speech
               analysis is enabled, Chrome/Edge send microphone audio to their own speech service for transcription.
@@ -850,47 +932,99 @@ export default function App() {
       )}
 
       {/*
-        The video stage stays mounted (hidden on landing and setup) because the frame loop holds the video
-        element. It keeps the same position in the tree between the calibration and dashboard screens.
+        One grid serves the calibration and dashboard screens. The video stage is its first child in both, so
+        it is never remounted (the frame loop holds the video element). It is hidden on landing and setup.
       */}
-      <main className={showLive ? 'grid gap-4 md:grid-cols-[2fr_1fr]' : 'hidden'}>
-        <div className="flex flex-col gap-4">
-          <div
-            ref={stageRef}
-            className="panel relative w-full cursor-crosshair overflow-hidden"
-            style={{ aspectRatio: aspect }}
-            onClick={onStageClick}
-          >
-            <video
-              ref={videoRef}
-              className="absolute inset-0 h-full w-full object-contain"
-              style={{ display: demoOn ? 'none' : undefined }}
-              muted
-              playsInline
+      <main className={showLive ? 'grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-12' : 'hidden'}>
+        <div
+          ref={stageRef}
+          className={`panel relative w-full cursor-crosshair self-start overflow-hidden md:col-span-2 ${
+            isCal ? 'lg:col-span-8' : 'lg:col-span-7'
+          }`}
+          style={{ aspectRatio: aspect }}
+          onClick={onStageClick}
+        >
+          <video
+            ref={videoRef}
+            className="absolute inset-0 h-full w-full object-contain"
+            style={{ display: demoOn ? 'none' : undefined }}
+            muted
+            playsInline
+          />
+          <canvas
+            ref={demoCanvasRef}
+            width={DEMO_W}
+            height={DEMO_H}
+            className="absolute inset-0 h-full w-full object-contain"
+            style={{ display: demoOn ? undefined : 'none' }}
+            aria-label="Simulated subject for demo mode"
+            role="img"
+          />
+          <canvas
+            ref={overlayRef}
+            className="pointer-events-none absolute inset-0 h-full w-full object-contain"
+            aria-hidden="true"
+          />
+          <Stamp alert={stampAlert} />
+          {paused && (
+            <div
+              role="status"
+              className="absolute inset-0 flex items-center justify-center bg-void/70 font-display text-6xl tracking-widest text-amber"
+            >
+              PAUSED
+            </div>
+          )}
+          {phase === 'idle' && !demoOn && (
+            <p className="absolute inset-0 flex items-center justify-center text-center text-phosphor-dim">
+              NO SIGNAL. PRESS START OR CHOOSE A SOURCE.
+            </p>
+          )}
+        </div>
+
+        {isCal && (
+          <div className="md:col-span-2 lg:col-span-4">
+            <CalibrationPanel
+              progress={track?.calibration ?? 0}
+              step={calStep}
+              speechEnabled={speechEnabled}
+              demo={demoOn}
+              onCancel={cancelCalibration}
             />
-            <canvas
-              ref={demoCanvasRef}
-              width={DEMO_W}
-              height={DEMO_H}
-              className="absolute inset-0 h-full w-full object-contain"
-              style={{ display: demoOn ? undefined : 'none' }}
-              aria-label="Simulated subject for demo mode"
-              role="img"
-            />
-            <canvas
-              ref={overlayRef}
-              className="pointer-events-none absolute inset-0 h-full w-full object-contain"
-              aria-hidden="true"
-            />
-            <Stamp alert={stampAlert} />
-            {phase === 'idle' && !demoOn && (
-              <p className="absolute inset-0 flex items-center justify-center text-center text-phosphor-dim">
-                NO SIGNAL. SELECT A SOURCE OR START DEMO MODE.
-              </p>
-            )}
           </div>
-          {isDash && <EkgTrace getSamples={getSamples} />}
-          {isDash && (
+        )}
+
+        {isDash && (
+          <div className="grid gap-4 sm:grid-cols-2 md:col-span-2 lg:col-span-5">
+            <Gauge value={engineState?.smoothed ?? 0} band={engineState?.band ?? 'NORMAL'} calibrating={calibrating} />
+            <IrisScope sample={track?.sample ?? null} calibrating={calibrating} band={engineState?.band ?? 'NORMAL'} />
+            <div className="sm:col-span-2">
+              <AlertBanner alerts={alerts} originMs={originRef.current ?? 0} />
+            </div>
+          </div>
+        )}
+
+        {isDash && (
+          <div className="md:col-span-2 lg:col-span-12">
+            <EventTimeline getPoints={getPoints} events={storeRef.current.events} simulated={demoOn} />
+          </div>
+        )}
+        {isDash && (
+          <div className="md:col-span-2 lg:col-span-6">
+            <EkgTrace getSamples={getSamples} />
+          </div>
+        )}
+        {isDash && (
+          <div className="lg:col-span-3">
+            <BlinkStats track={track} engine={engineState} getSamples={getSamples} simulated={demoOn} />
+          </div>
+        )}
+        {isDash && (
+          <div className="lg:col-span-3">
+            <TelemetryPanel track={track} stats={stats} delegate={delegate} />
+          </div>
+        )}
+        {isDash && (
+          <div className="md:col-span-2 lg:col-span-6">
             <TranscriptPanel
               status={speech.status}
               detail={speech.detail}
@@ -901,28 +1035,13 @@ export default function App() {
               demo={demoOn}
               speechEnabled={speechEnabled}
             />
-          )}
-        </div>
-        <div className="flex flex-col gap-4">
-          {isCal && (
-            <CalibrationPanel
-              progress={track?.calibration ?? 0}
-              step={calStep}
-              speechEnabled={speechEnabled}
-              demo={demoOn}
-              onCancel={cancelCalibration}
-            />
-          )}
-          {isDash && (
-            <>
-              <IrisScope sample={track?.sample ?? null} calibrating={calibrating} band={engineState?.band ?? 'NORMAL'} />
-              <Gauge value={engineState?.smoothed ?? 0} band={engineState?.band ?? 'NORMAL'} calibrating={calibrating} />
-              <AlertBanner alerts={alerts} originMs={originRef.current ?? 0} />
-              {engineState && <WhyPanel state={engineState} speechActive={speechEnabled || demoOn} />}
-              <TelemetryPanel track={track} stats={stats} delegate={delegate} />
-            </>
-          )}
-        </div>
+          </div>
+        )}
+        {isDash && engineState && (
+          <div className="md:col-span-2 lg:col-span-6">
+            <WhyPanel state={engineState} speechActive={speechEnabled || demoOn} />
+          </div>
+        )}
       </main>
 
       {isDash && (

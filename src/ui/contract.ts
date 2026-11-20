@@ -16,4 +16,5 @@ export type { Compat } from '../capture/compat';
 export type { CaptureSession, SourceKind, PermState } from '../capture/sources';
 export type { Delegate } from '../tracking/modelLoader';
 export type { Contradiction } from '../detectors/claims';
+export type { EvidenceEvent, TimelinePoint } from '../evidence/types';
 export type { SpeechStatus } from '../speech/recognizer';

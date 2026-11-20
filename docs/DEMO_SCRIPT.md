@@ -1,44 +1,49 @@
 # Demo script (under 90 seconds)
 
-This runs Demo Mode, which needs no camera, no microphone and no second person. The timings come from running the bundled scenario through the real detectors and alert gate (`src/demo/demo.test.ts`). The browser run is at most a second or two off.
+This runs Demo Mode, which needs no camera, no microphone and no second person. The timings come from running the bundled scenario through the real detectors and alert gate (`src/demo/demo.test.ts`), and they are measured from the moment you press **Start demo**. The browser run is at most a second or two off. Everything the demo shows is simulated, and the app labels it that way.
 
 ## Before you start
 
 - Use Chrome or Edge on desktop. Turn the volume up. Run `npm run dev` and open the page.
-- Click once on the page before the demo so audio is unlocked. Accepting the consent screen does this.
-- Start from a clean session. If an old session exists, press **Wipe session data** first.
+- Click on the page before the demo so audio is unlocked. Pressing any button on the landing page does this.
+- Start from a clean session. If a session is stored from earlier, the landing and setup screens show **Review stored session**. Open it, then press **Wipe session data** and confirm. That returns you to setup.
 - Optional: open DevTools, Network tab. After the page loads it should stay quiet. In Demo Mode nothing is requested.
 
 ## Script
 
 | Time | What happens on screen | What to say |
 |---|---|---|
-| 0:00 | Accept the consent screen. Press **Demo mode**. A banner says this is a scripted simulation. | "Everyone being monitored must agree first. This is a simulated subject. No camera or microphone is used." |
-| 0:00-0:10 | Gauge reads CALIBRATING. Telemetry shows CALIBRATING BASELINE with a percentage. | "For 10 seconds Fovea learns this person's own blink rate and gaze spread. Every threshold is relative to that." |
-| 0:10-0:19 | Gauge appears in the green band. Transcript shows "I have 5 years of experience with Python." at 0:12. | "Normal answering. The claim is logged for later." |
-| 0:19 | Gauge turns yellow (SUSPICIOUS) at about 0:20. The gaze trace shows a repeating sawtooth. | "The subject's eyes start sweeping left to right and snapping back, like reading lines." |
-| 0:23 | Gauge turns red (ALERT). | "Confidence is high, but nothing fires yet." |
-| 0:26 | **AI DETECTED** stamp with glitch and alert sound. Alerts panel shows about 89%. Open **Why?**. | "Smoothed confidence passed 75%, and two independent signal types agree. Here is exactly what contributed." |
-| 0:30-0:37 | Gauge falls back to yellow, then green. | "Back to normal. There is a 10 second cooldown between snapshots." |
-| 0:39 | Transcript shows "I have 8 years of experience with Python." A red INCONSISTENCY INDICATOR box shows both quotes side by side. | "A new claim conflicts with the earlier one." |
-| 0:40 | **FALSE** stamp, sound, about 82%. | "A contradiction alone would not fire. It coincided with gaze darting." |
-| 0:47-0:58 | Gauge recovers. | "Recovery." |
-| 1:00 | The report preview opens on its own. Scroll: cover, trust score and formula, timeline, two event pages with photos, methodology. | "End of session builds a PDF, offline, on this device. Each event has the annotated photo, the exact percentage, and a plain-English reason." |
-| 1:10 | Press **Download PDF**. Then **Wipe session data** and confirm. | "One button erases everything." |
+| Before 0:00 | Landing page: press **Try demo mode**. On the setup screen, tick the consent box. Point out that the speech box is greyed out and says it is not used in demo mode. Press **Start demo**. | "Everyone being monitored must agree first, so Start stays disabled until this box is ticked. Speech analysis is off by default, and the demo never uses a microphone or camera. This is a simulated subject." |
+| 0:00-0:10 | The calibration screen: a progress ring fills from 0% to 100%, with a "SIMULATED SUBJECT" label. | "For 10 seconds Fovea learns this person's own blink rate and gaze spread. Every threshold is relative to that. No scores or alerts yet." |
+| 0:10 | The dashboard appears on its own. The gauge is in the green band. The timer reads about T+00:10 and the badge says DEMO (SIMULATED). | "Calibration is done. The timer, controls and panels are live." |
+| 0:12 | The transcript shows "I have 5 years of experience with Python." | "Normal answering. The claim is logged for later." |
+| 0:19-0:20 | The gauge turns yellow (SUSPICIOUS). The gaze trace shows a repeating sawtooth. | "The subject's eyes start sweeping left to right and snapping back, like reading lines." |
+| 0:23 | The gauge turns red (ALERT). | "Confidence is high, but nothing fires yet." |
+| 0:26 | **AI DETECTED** stamp with glitch and alert sound. The alerts panel shows about 89%. A red mark "1" appears on the event timeline and the list below it. Open **Why?**. | "Smoothed confidence passed 75%, and two independent signal types agree. Here is exactly what contributed." |
+| 0:30-0:37 | The gauge falls back to yellow, then green. | "Back to normal. There is a 10 second cooldown between snapshots." |
+| 0:39 | The transcript shows "I have 8 years of experience with Python." A red INCONSISTENCY INDICATOR box shows both quotes side by side. | "A new claim conflicts with the earlier one." |
+| 0:40 | **FALSE** stamp, sound, about 82%. Mark "2" appears on the timeline. | "A contradiction alone would not fire. It coincided with gaze darting." |
+| 0:47-0:58 | The gauge recovers. | "Recovery." |
+| 1:00 | The report preview opens on its own. Scroll: cover, **session observation summary**, timeline, two event pages with photos, methodology. | "End of session builds a PDF, offline, on this device. The summary gives counts, time in each band and the signals involved. There is deliberately no single score or verdict. Each event has the annotated photo, the exact percentage and a plain-English reason." |
+| 1:10 | Press **Download PDF**. Close the preview, then press **Wipe session data** and confirm. | "One button erases everything and resets consent and the speech choice." |
 
 ## If something goes wrong
 
 - **No sound**: click anywhere on the page, then check **Sound on**. Press **M** to toggle.
-- **A stamp did not appear**: with Demo Mode running, press **1** (AI DETECTED) or **2** (FALSE) to force a scenario. It takes a few seconds to build confidence, and it still obeys the 75% rule.
+- **A stamp did not appear**: on the dashboard, press **1** (AI DETECTED) or **2** (FALSE) to force a scenario. These keys work only on the dashboard. It takes a few seconds to build confidence, and it still obeys the 75% rule.
 - **Need to retune live**: press **D** for sliders (weights, thresholds, cooldown).
-- **Demo is stuck**: press **Demo mode** again (this wipes the simulated session), then start again.
-- **Report modal did not open**: press **Preview report**.
+- **Demo is stuck, or you want to restart**: press **Exit demo** on the dashboard (this discards the simulated session and returns to setup), then start again. During the calibration screen, press **Cancel**.
+- **Pause is greyed out**: it is not available in demo mode, because the scenario is driven by the clock.
+- **Report modal did not open or you closed it**: press **Preview report**.
+- **Start is disabled on setup**: either the consent box is unticked, or a stored session exists and must be wiped first. The message next to the button says which.
 
 ## Live version (optional, needs real conditions)
 
-1. Choose **Local webcam**. Wait 10 seconds without moving much (calibration).
-2. Put a paragraph on a second monitor, off to the side. Read it line by line at a normal pace for about 10 seconds. Expect AI DETECTED about 10 seconds in, if the thresholds suit your setup.
-3. For FALSE: say "I have 5 years of experience with Python", wait, then say "I have 8 years of experience with Python" while glancing around quickly.
-4. For Zoom or Teams, choose **Zoom / Teams capture** and share the call window. Click the other person's face to lock onto it. Remember the app hears only the microphone.
+1. On the setup screen choose **Local webcam**. Press **Check camera** to grant access and see the camera names. Leave speech analysis unchecked unless you want it (see step 4). Tick consent, then press **Start calibration**.
+2. During the 10-second calibration, look at the screen naturally and blink normally. Keep your face in frame. If the ring stays at 0%, no face is detected.
+3. Put a paragraph on a second monitor, off to the side. Read it line by line at a normal pace for about 10 seconds. Expect AI DETECTED about 10 seconds in, if the thresholds suit your setup.
+4. For FALSE with a contradiction, **speech analysis must be switched on at setup**. It sends microphone audio to your browser's speech service, so tell everyone involved. Say "I have 5 years of experience with Python", wait, then say "I have 8 years of experience with Python" while glancing around quickly. With speech off, FALSE can still fire from visual stress signals alone, such as fast gaze darting together with a blink spike, but there will be no contradiction quotes.
+5. To show **Pause**, press it during the session. The overlay says PAUSED, the camera stays on, and **Resume** continues without recalibrating.
+6. For Zoom or Teams, choose **Zoom / Teams capture** and share the call window. Click the other person's face to lock onto it. Remember the app hears only the microphone, and window sharing has no audio.
 
 The live path has not been tested on real hardware, so rehearse it before you rely on it.

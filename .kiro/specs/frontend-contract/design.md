@@ -74,3 +74,26 @@ Read by `AlertBanner` (`id`, `type`, `confidence`, `tMs`, `manual`), `Stamp` (`i
 ## Not part of the contract
 
 Demo Mode (`src/demo`) produces a `TrackOutput` from synthetic data and drives the same UI. It has no video element or stream, so a CV engine never runs in Demo Mode. Anything shown from it is labeled as simulated.
+
+## Additional consumers (calibration screen and dashboard)
+
+| Component | Reads from the CV side | Notes |
+|---|---|---|
+| `CalibrationPanel` | `TrackOutput.calibration` (0..1) for the progress ring, and whether `TrackOutput.sample` is `null` (no face yet) | The screen moves on when `TrackOutput.baseline` becomes non-null. |
+| `BlinkStats` | `telemetry.blinkRatePerMin`, `baseline.blinkRatePerMin`, `sample.openness`, `EngineState.signals.blink`, and the sample buffer (`t`, `blink`) to count blinks in the last 20 s | The count assumes `blink` is true on one frame per blink, as the tracker produces it. |
+| `EventTimeline`, `SessionTimer` | Nothing from the CV side | They read the session store (confidence timeline and events) and the session clock. |
+
+## What `App.tsx` does to the CV objects
+
+The CV developer should know these, because they reach into objects that live in `src/tracking` and `src/fusion`:
+
+- **Every source start recalibrates.** After capture and the model are ready, `App.tsx` calls `Tracker.reset()` and `Engine.reset()`, then starts the frame loop. Switching camera or source mid-session therefore re-runs the 10 s baseline.
+- **Pause and Resume.**
+  - Pause calls the stop function returned by `startFrameLoop`, and stops speech recognition. It keeps the `MediaStream`, the `Tracker` and its baseline.
+  - Resume calls `Engine.reset()`, sets `tracker.samples.length = 0` (mutating the public sample array from outside), and restarts the loop with the same options object. The reset prevents stale pre-pause state (a held "sustained" timer, an old smoothed confidence, off-screen samples from before the break) from raising an alert.
+  - Anything time-based that is added to the tracker or engine must cope with a gap in `t` after a resume. A proper `resume()` method on those classes would be cleaner than the current outside mutation.
+- **Calls made on the tracker:** `reset()`, `update(result, t, aspect)`, `requestLock(point)`, `setSpeechCadence(wpm)`, `getBaseline()`, and a read of `samples`.
+- **Calls made on the engine:** `reset()`, `step({ nowMs, samples, baseline, status })`, `addTranscript`, `onSpeechStart`, `onSpeechEnd`, `force(type, nowMs)`.
+- **Frame loop ownership.** `App.tsx` starts and stops `startFrameLoop` and holds the `process` callback. If a CV engine takes over the loop, Pause and Resume need an equivalent.
+- **Evidence session timing.** The evidence session (origin time, session metadata) is created only after capture and the model are ready. `TrackOutput` timestamps must use the same `performance.now()` clock as that origin.
+- **Speech.** Microphone access and `SpeechRecognition` are started only when the user opted in on the setup screen. The CV side never touches them, except that `Tracker.setSpeechCadence` is fed from the recognizer.

@@ -1,0 +1,14 @@
+{
+  "enabled": true,
+  "name": "No-network guard on save",
+  "description": "When any source file is saved, scan src/ for fetch, XMLHttpRequest, WebSocket, sendBeacon or EventSource outside the model loader. The same script runs in the git pre-commit hook.",
+  "version": "1",
+  "when": {
+    "type": "fileEdited",
+    "patterns": ["src/**/*.ts", "src/**/*.tsx"]
+  },
+  "then": {
+    "type": "runCommand",
+    "command": "npm run check:network"
+  }
+}

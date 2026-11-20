@@ -1,0 +1,14 @@
+{
+  "enabled": true,
+  "name": "Run detector tests on save",
+  "description": "When a detector, fusion or tracking file is saved, run the Vitest suite so a broken detector is caught immediately.",
+  "version": "1",
+  "when": {
+    "type": "fileEdited",
+    "patterns": ["src/detectors/**/*.ts", "src/fusion/**/*.ts", "src/tracking/**/*.ts"]
+  },
+  "then": {
+    "type": "runCommand",
+    "command": "npm test"
+  }
+}

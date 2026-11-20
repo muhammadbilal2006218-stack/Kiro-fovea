@@ -1,0 +1,6 @@
+#!/bin/sh
+# Blocks commits that add network calls or raw colors. Protects the client-side claim.
+# Enable once per clone:  git config core.hooksPath .githooks
+set -e
+node scripts/check-no-network.mjs
+node scripts/check-tokens.mjs

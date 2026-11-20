@@ -1,0 +1,938 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { FaceLandmarker } from '@mediapipe/tasks-vision';
+import { AlertAudio } from './audio/alertAudio';
+import { detectCompat } from './capture/compat';
+import { startFrameLoop, type LoopStats } from './capture/frameLoop';
+import {
+  CaptureError,
+  listCameras,
+  requestCameraAccess,
+  startScreenShare,
+  startWebcam,
+  stopStream,
+  watchPermission,
+  watchStreamEnd,
+  type CaptureSession,
+  type PermState,
+  type SourceKind,
+} from './capture/sources';
+import { drawDemoFace } from './demo/drawFace';
+import { DemoPlayer } from './demo/player';
+import { buildScenario } from './demo/scenario';
+import { DEMO_H, DEMO_W } from './demo/synthFace';
+import type { Contradiction } from './detectors/claims';
+import { annotateFrame } from './evidence/annotate';
+import { blobToDataUrl } from './evidence/blobs';
+import { explain } from './evidence/explain';
+import { SessionStore } from './evidence/store';
+import type { EvidenceEvent } from './evidence/types';
+import { getConfig } from './fusion/configStore';
+import { Engine, type AlertEvent, type AlertType, type EngineState } from './fusion/engine';
+import { drawTimeline } from './report/timelineChart';
+import { SpeechListener, type SpeechStatus } from './speech/recognizer';
+import { loadLandmarker, type Delegate } from './tracking/modelLoader';
+import { drawOverlay } from './tracking/overlay';
+import { Tracker, type TrackOutput } from './tracking/tracker';
+import { AlertBanner } from './ui/AlertBanner';
+import { CalibrationPanel, type CalibrationStep } from './ui/CalibrationPanel';
+import { CrtOverlay } from './ui/CrtOverlay';
+import { DebugPanel } from './ui/DebugPanel';
+import { EkgTrace } from './ui/EkgTrace';
+import { Gauge } from './ui/Gauge';
+import { IrisScope } from './ui/IrisScope';
+import { LandingScreen } from './ui/LandingScreen';
+import { CompatNotice, ErrorState, InfoNote } from './ui/Notices';
+import { ReportPreview } from './ui/ReportPreview';
+import { SetupScreen, type SetupSource } from './ui/SetupScreen';
+import { Stamp } from './ui/Stamp';
+import { TelemetryPanel } from './ui/TelemetryPanel';
+import { TranscriptPanel } from './ui/TranscriptPanel';
+import { WhyPanel } from './ui/WhyPanel';
+
+type Phase = 'idle' | 'loading' | 'running';
+type SessionState = 'none' | 'active' | 'ended';
+/** Simple state-based navigation. No router. */
+type Screen = 'landing' | 'setup' | 'calibration' | 'dashboard';
+
+const SOURCE_LABEL: Record<SourceKind, string> = { webcam: 'Local webcam', screen: 'Zoom / Teams capture' };
+const DEMO_SOURCE = 'Demo scenario (simulated data)';
+
+export default function App() {
+  const compat = useMemo(() => detectCompat(), []);
+  const [screen, setScreen] = useState<Screen>('landing');
+  const [setupSource, setSetupSource] = useState<SetupSource>('webcam');
+  const [consented, setConsented] = useState(false);
+  const [cameraPerm, setCameraPerm] = useState<PermState>('unknown');
+  const [micPerm, setMicPerm] = useState<PermState>('unknown');
+  const [checkingCamera, setCheckingCamera] = useState(false);
+
+  const [phase, setPhase] = useState<Phase>('idle');
+  const [kind, setKind] = useState<SourceKind | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [hasAudio, setHasAudio] = useState(true);
+  const [cameras, setCameras] = useState<MediaDeviceInfo[]>([]);
+  const [deviceId, setDeviceId] = useState<string>('');
+  const [track, setTrack] = useState<TrackOutput | null>(null);
+  const [stats, setStats] = useState<LoopStats | null>(null);
+  const [delegate, setDelegate] = useState<Delegate | null>(null);
+  const [engineState, setEngineState] = useState<EngineState | null>(null);
+  const [alerts, setAlerts] = useState<AlertEvent[]>([]);
+  const [speech, setSpeech] = useState<{ status: SpeechStatus; detail?: string }>({ status: 'idle' });
+  const [lines, setLines] = useState<string[]>([]);
+  const [interim, setInterim] = useState('');
+  const [contradiction, setContradiction] = useState<Contradiction | null>(null);
+  const [debug, setDebug] = useState(false);
+  const [muted, setMuted] = useState(false);
+  // Opt-in speech analysis, chosen on the setup screen. Session state only (never persisted). Off by default.
+  const [speechEnabled, setSpeechEnabled] = useState(false);
+  const [stampAlert, setStampAlert] = useState<{ id: string; type: AlertType } | null>(null);
+
+  const [demoOn, setDemoOn] = useState(false);
+  const [demoPhase, setDemoPhase] = useState('');
+  const [demoProgress, setDemoProgress] = useState(0);
+
+  const [session, setSession] = useState<SessionState>('none');
+  const [recovered, setRecovered] = useState(false);
+  const [eventCount, setEventCount] = useState(0);
+  const [building, setBuilding] = useState(false);
+  const [report, setReport] = useState<{ blob: Blob; filename: string; caseId: string } | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [confirmWipe, setConfirmWipe] = useState(false);
+
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const overlayRef = useRef<HTMLCanvasElement>(null);
+  const demoCanvasRef = useRef<HTMLCanvasElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const sessionRef = useRef<CaptureSession | null>(null);
+  const landmarkerRef = useRef<{ lm: FaceLandmarker; faces: number; delegate: Delegate } | null>(null);
+  const trackerRef = useRef(new Tracker());
+  const engineRef = useRef(new Engine(getConfig));
+  const storeRef = useRef(new SessionStore());
+  const audioRef = useRef(new AlertAudio());
+  const speechRef = useRef<SpeechListener | null>(null);
+  const stopLoopRef = useRef<(() => void) | null>(null);
+  const unwatchRef = useRef<(() => void) | null>(null);
+  const demoRef = useRef<DemoPlayer | null>(null);
+  const demoRafRef = useRef(0);
+  const endSessionRef = useRef<() => Promise<void>>(async () => {});
+  const lastUiRef = useRef(0);
+  const lastTimelineRef = useRef(-Infinity);
+  const lastAlertRef = useRef<string | null>(null);
+  const originRef = useRef<number | null>(null);
+  const runIdRef = useRef(0);
+  const speechEnabledRef = useRef(false);
+  speechEnabledRef.current = speechEnabled;
+  /** True while the current calibration is the first one of a session (cancelling then discards the session). */
+  const firstRunRef = useRef(true);
+
+  // Recover data left from before a reload.
+  useEffect(() => {
+    const store = storeRef.current;
+    void store.open().then(() => {
+      if (store.hasData()) {
+        setSession('ended');
+        setRecovered(true);
+        setEventCount(store.events.length);
+      }
+    });
+  }, []);
+
+  // Browsers block audio until a user gesture. Unlock on the first click or key press.
+  useEffect(() => {
+    const unlock = () => audioRef.current.unlock();
+    window.addEventListener('pointerdown', unlock, { once: true });
+    window.addEventListener('keydown', unlock, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, []);
+
+  // New alert: sound and stamp. Text alternative is in AlertBanner.
+  useEffect(() => {
+    const a = alerts[alerts.length - 1];
+    if (!a || a.id === lastAlertRef.current) return;
+    lastAlertRef.current = a.id;
+    audioRef.current.play(a.type);
+    setStampAlert({ id: a.id, type: a.type });
+  }, [alerts]);
+
+  // Setup screen: follow camera (and microphone, if speech is on) permission and refresh the camera list.
+  useEffect(() => {
+    if (screen !== 'setup') return;
+    void listCameras()
+      .then(setCameras)
+      .catch(() => {});
+    const offCam = watchPermission('camera', setCameraPerm);
+    const offMic = speechEnabled && setupSource !== 'demo' ? watchPermission('microphone', setMicPerm) : () => {};
+    return () => {
+      offCam();
+      offMic();
+    };
+  }, [screen, speechEnabled, setupSource]);
+
+  // Calibration finished (the tracker froze a baseline): move on to the dashboard.
+  useEffect(() => {
+    if (screen === 'calibration' && track?.baseline) setScreen('dashboard');
+  }, [screen, track?.baseline]);
+
+  const stopSpeech = useCallback(() => {
+    speechRef.current?.stop();
+    speechRef.current = null;
+    setInterim('');
+  }, []);
+
+  const stopDemoLoop = useCallback(() => {
+    cancelAnimationFrame(demoRafRef.current);
+    demoRef.current = null;
+    setDemoOn(false);
+    setDemoPhase('');
+    setDemoProgress(0);
+    const o = overlayRef.current;
+    o?.getContext('2d')?.clearRect(0, 0, o.width, o.height);
+  }, []);
+
+  const teardown = useCallback(() => {
+    stopLoopRef.current?.();
+    stopLoopRef.current = null;
+    unwatchRef.current?.();
+    unwatchRef.current = null;
+    stopSpeech();
+    stopStream(sessionRef.current?.stream);
+    sessionRef.current = null;
+    if (videoRef.current) videoRef.current.srcObject = null;
+    const c = overlayRef.current;
+    c?.getContext('2d')?.clearRect(0, 0, c.width, c.height);
+  }, [stopSpeech]);
+
+  const stop = useCallback(() => {
+    runIdRef.current++;
+    teardown();
+    setPhase('idle');
+    setTrack(null);
+    setStats(null);
+  }, [teardown]);
+
+  const startSpeech = useCallback(() => {
+    // Opt-in only: without it, SpeechRecognition is never constructed and no mic is requested.
+    if (!speechEnabledRef.current) {
+      setSpeech({ status: 'idle' });
+      return;
+    }
+    const engine = engineRef.current;
+    const listener: SpeechListener = new SpeechListener({
+      onStatus: (status, detail) => setSpeech({ status, detail }),
+      onInterim: setInterim,
+      onFinal: (text, t) => {
+        engine.addTranscript(text, t);
+        trackerRef.current.setSpeechCadence(listener.cadenceWpm());
+        setLines((l) => [...l.slice(-30), text]);
+      },
+      onSpeechStart: (t) => engine.onSpeechStart(t, trackerRef.current.getBaseline()?.speechCadenceWpm ?? null),
+      onSpeechEnd: (t) => engine.onSpeechEnd(t),
+    });
+    speechRef.current = listener;
+    if (!SpeechListener.supported()) {
+      setSpeech({ status: 'unsupported', detail: 'Speech recognition is not available in this browser.' });
+      return;
+    }
+    listener.start();
+  }, []);
+
+  /** Grab and annotate the frame for an alert, then store the event. Never blocks the frame loop. */
+  const captureEvidence = useCallback(
+    async (a: AlertEvent, out: TrackOutput, frameSource: HTMLVideoElement | HTMLCanvasElement, origin: number) => {
+      const tMs = a.tMs - origin;
+      const label = a.type === 'AI_DETECTED' ? 'AI DETECTED' : 'FALSE';
+      // annotateFrame reads the frame synchronously, so the photo matches the alert.
+      const annotating = annotateFrame(frameSource, out.landmarks, out.sample, {
+        label,
+        confidence: a.confidence,
+        tMs,
+      }).catch(() => null);
+      const ann = await annotating;
+      const ev: EvidenceEvent = {
+        id: a.id,
+        type: a.type,
+        tMs,
+        confidence: a.confidence,
+        signals: a.signals,
+        contributions: a.contributions,
+        transcript: a.transcript,
+        contradiction: a.contradiction,
+        manual: a.manual,
+        explanation: explain({ type: a.type, signals: a.signals, contradiction: a.contradiction, manual: a.manual }),
+        image: ann?.blob ?? null,
+        imageSize: ann ? [ann.width, ann.height] : null,
+      };
+      await storeRef.current.addEvent(ev);
+      setEventCount(storeRef.current.events.length);
+    },
+    [],
+  );
+
+  const start = useCallback(
+    async (source: SourceKind, camId?: string) => {
+      const runId = ++runIdRef.current;
+      firstRunRef.current = originRef.current === null;
+      teardown();
+      setError(null);
+      setTrack(null);
+      setEngineState(null);
+      setKind(source);
+      setPhase('loading');
+      // Every start measures a fresh baseline, so it always begins on the calibration screen.
+      setScreen('calibration');
+      try {
+        const captured =
+          source === 'webcam' ? await startWebcam(camId, speechEnabledRef.current) : await startScreenShare();
+        if (runId !== runIdRef.current) {
+          stopStream(captured.stream);
+          return;
+        }
+        sessionRef.current = captured;
+        setHasAudio(captured.hasAudio);
+
+        const video = videoRef.current!;
+        video.srcObject = captured.stream;
+        await video.play();
+
+        unwatchRef.current = watchStreamEnd(captured.stream, () => {
+          if (runId !== runIdRef.current) return;
+          runIdRef.current++; // also cancels a start that is still loading the model
+          teardown();
+          setPhase('idle');
+          setError('SIGNAL LOST. The camera or shared window stopped. Select a source to continue.');
+          setScreen(originRef.current !== null ? 'dashboard' : 'setup');
+        });
+
+        if (source === 'webcam') {
+          setCameras(await listCameras());
+          setDeviceId(captured.deviceId ?? '');
+        }
+
+        const faces = source === 'screen' ? 4 : 1;
+        if (!landmarkerRef.current || landmarkerRef.current.faces !== faces) {
+          landmarkerRef.current?.lm.close();
+          const loaded = await loadLandmarker(faces);
+          landmarkerRef.current = { lm: loaded.landmarker, faces, delegate: loaded.delegate };
+        }
+        if (runId !== runIdRef.current) return;
+        setDelegate(landmarkerRef.current.delegate);
+
+        // Begin the evidence session only now that capture and the model are ready, so a failed start
+        // leaves no half-created session. Later source switches continue the same session.
+        const store = storeRef.current;
+        if (originRef.current === null) {
+          originRef.current = performance.now();
+          await store.setMeta({
+            key: 'session',
+            startedAt: Date.now(),
+            source: SOURCE_LABEL[source],
+            durationMs: 0,
+            degraded: [],
+          });
+          setSession('active');
+        } else if (store.meta && !store.meta.source.includes(SOURCE_LABEL[source])) {
+          await store.setMeta({ ...store.meta, source: `${store.meta.source}, ${SOURCE_LABEL[source]}` });
+        }
+        if (runId !== runIdRef.current) return;
+
+        trackerRef.current.reset();
+        engineRef.current.reset();
+        lastTimelineRef.current = -Infinity;
+        startSpeech();
+
+        const lm = landmarkerRef.current.lm;
+        stopLoopRef.current = startFrameLoop({
+          video,
+          onStats: setStats,
+          process: (frame, t) => {
+            const result = lm.detectForVideo(frame, t);
+            const tracker = trackerRef.current;
+            const out = tracker.update(result, t, video.videoWidth / video.videoHeight);
+            const es = engineRef.current.step({
+              nowMs: t,
+              samples: tracker.samples,
+              baseline: out.baseline,
+              status: out.status,
+            });
+            const origin = originRef.current ?? t;
+            if (es.alert) {
+              const a = es.alert;
+              setAlerts((prev) => [...prev, a]);
+              void captureEvidence(a, out, video, origin);
+            }
+            if (es.active && t - lastTimelineRef.current >= 1000) {
+              lastTimelineRef.current = t;
+              storeRef.current.addTimelinePoint({ tMs: t - origin, confidence: es.smoothed });
+            }
+            const canvas = overlayRef.current;
+            if (canvas) {
+              if (canvas.width !== video.videoWidth) canvas.width = video.videoWidth;
+              if (canvas.height !== video.videoHeight) canvas.height = video.videoHeight;
+              drawOverlay(canvas, out);
+            }
+            if (t - lastUiRef.current > 100) {
+              lastUiRef.current = t;
+              setTrack(out);
+              setEngineState(es);
+              setContradiction(es.contradiction);
+            }
+          },
+        });
+        setPhase('running');
+      } catch (e) {
+        if (runId !== runIdRef.current) return;
+        teardown();
+        setPhase('idle');
+        setError(e instanceof CaptureError ? e.message : 'TRACKING FAILED TO START. Reload the page and retry.');
+        // Back to setup if nothing was started yet, otherwise back to the session that was already running.
+        setScreen(originRef.current !== null ? 'dashboard' : 'setup');
+      }
+    },
+    [teardown, startSpeech, captureEvidence],
+  );
+
+  /** Demo Mode: replay the scripted scenario through the real detectors, fusion and alert gate. */
+  const startDemo = useCallback(async () => {
+    stop();
+    setError(null);
+    firstRunRef.current = true;
+    setKind(null);
+    setScreen('calibration');
+    const store = storeRef.current;
+    const base = performance.now();
+    originRef.current = base;
+    await store.setMeta({
+      key: 'session',
+      startedAt: Date.now(),
+      source: DEMO_SOURCE,
+      durationMs: 0,
+      degraded: ['Simulated data: no camera or microphone was used'],
+    });
+    setSession('active');
+    setAlerts([]);
+    setLines([]);
+    setContradiction(null);
+    setEngineState(null);
+    setTrack(null);
+    setEventCount(0);
+    setSpeech({ status: 'idle' });
+    engineRef.current.reset();
+    lastTimelineRef.current = -Infinity;
+
+    const player = new DemoPlayer(buildScenario(), engineRef.current, base, (text) => setLines((l) => [...l, text]));
+    demoRef.current = player;
+    setDemoOn(true);
+
+    const tick = () => {
+      const p = demoRef.current;
+      if (!p) return;
+      demoRafRef.current = requestAnimationFrame(tick);
+      const now = performance.now();
+      const r = p.advance(now);
+
+      if (r.track && r.engine && r.track.sample && r.track.landmarks) {
+        const face = demoCanvasRef.current;
+        const overlay = overlayRef.current;
+        if (face) drawDemoFace(face, r.track.landmarks, r.track.sample);
+        if (overlay) {
+          if (overlay.width !== DEMO_W) overlay.width = DEMO_W;
+          if (overlay.height !== DEMO_H) overlay.height = DEMO_H;
+          drawOverlay(overlay, r.track);
+        }
+        for (const a of r.alerts) {
+          setAlerts((prev) => [...prev, a]);
+          if (face) void captureEvidence(a, r.track, face, base);
+        }
+        if (r.engine.active && r.t - lastTimelineRef.current >= 1000) {
+          lastTimelineRef.current = r.t;
+          storeRef.current.addTimelinePoint({ tMs: r.t - base, confidence: r.engine.smoothed });
+        }
+        if (now - lastUiRef.current > 100) {
+          lastUiRef.current = now;
+          setTrack(r.track);
+          setEngineState(r.engine);
+          setContradiction(r.engine.contradiction);
+          setDemoPhase(r.phase);
+          setDemoProgress(r.progress);
+        }
+      }
+
+      if (r.done) {
+        cancelAnimationFrame(demoRafRef.current);
+        void endSessionRef.current();
+      }
+    };
+    demoRafRef.current = requestAnimationFrame(tick);
+  }, [stop, captureEvidence]);
+
+  // Record degraded modes so the report can list them.
+  useEffect(() => {
+    if (phase !== 'running') return;
+    const store = storeRef.current;
+    if (delegate === 'CPU') store.noteDegraded('CPU delegate (slower tracking)');
+    if (stats?.targetFps === 15) store.noteDegraded('Frame rate reduced to 15 FPS');
+    if (!speechEnabled) {
+      store.noteDegraded('Speech analysis off (visual signals only)');
+    } else if (speech.status === 'unsupported' || speech.status === 'denied' || speech.status === 'error') {
+      store.noteDegraded('No transcript (visual signals only)');
+    }
+    if (kind === 'screen' && !hasAudio) store.noteDegraded('Screen capture without shared audio');
+  }, [phase, delegate, stats?.targetFps, speech.status, kind, hasAudio, speechEnabled]);
+
+  useEffect(
+    () => () => {
+      runIdRef.current++;
+      cancelAnimationFrame(demoRafRef.current);
+      teardown();
+      landmarkerRef.current?.lm.close();
+    },
+    [teardown],
+  );
+
+  const endSession = useCallback(async () => {
+    setBuilding(true);
+    setError(null);
+    try {
+      stopDemoLoop();
+      stop();
+      await new Promise((r) => setTimeout(r, 400)); // let an in-flight evidence capture finish
+      const store = storeRef.current;
+      const origin = originRef.current;
+      if (store.meta && origin !== null) {
+        store.meta = { ...store.meta, durationMs: Math.max(store.meta.durationMs, performance.now() - origin) };
+      }
+      await store.flush();
+
+      const meta = store.meta;
+      const events = [...store.events].sort((a, b) => a.tMs - b.tMs);
+      const durationMs = meta?.durationMs ?? 0;
+      const timelinePng = drawTimeline(store.timeline, events, durationMs);
+      const images: Record<string, string> = {};
+      for (const e of events) if (e.image) images[e.id] = await blobToDataUrl(e.image);
+
+      const { buildReport, newCaseId } = await import('./report/buildReport');
+      const caseId = report?.caseId ?? newCaseId();
+      const cfg = getConfig();
+      const built = buildReport(
+        {
+          caseId,
+          startedAt: meta?.startedAt ?? Date.now(),
+          durationMs,
+          source: meta?.source ?? 'Unknown',
+          events,
+          timeline: store.timeline,
+          degraded: meta?.degraded ?? [],
+          cfg: {
+            alertThreshold: cfg.alert.threshold,
+            cooldownMs: cfg.alert.cooldownMs,
+            alpha: cfg.smoothingAlpha,
+            aiSustainMs: cfg.aiDetected.sustainMs,
+          },
+        },
+        { timelinePng, images },
+      );
+      setReport({ blob: built.blob, filename: `fovea-${caseId}.pdf`, caseId });
+      setPreviewOpen(true);
+      originRef.current = null;
+      setSession('ended');
+      setScreen('dashboard');
+    } catch {
+      setError('REPORT FAILED. Session data is still stored. Retry End Session.');
+    } finally {
+      setBuilding(false);
+    }
+  }, [stop, stopDemoLoop, report]);
+  endSessionRef.current = endSession;
+
+  /** Discard the session. A full wipe also resets consent and the speech choice, then returns to setup. */
+  const resetSession = useCallback(
+    async (resetChoices: boolean) => {
+      stopDemoLoop();
+      stop();
+      await storeRef.current.wipe();
+      originRef.current = null;
+      engineRef.current.reset();
+      trackerRef.current.reset();
+      setAlerts([]);
+      setLines([]);
+      setContradiction(null);
+      setEngineState(null);
+      setStampAlert(null);
+      setReport(null);
+      setPreviewOpen(false);
+      setEventCount(0);
+      setRecovered(false);
+      setSession('none');
+      setConfirmWipe(false);
+      setError(null);
+      setSpeech({ status: 'idle' });
+      if (resetChoices) {
+        setSpeechEnabled(false);
+        setConsented(false);
+        setSetupSource('webcam');
+      }
+      setScreen('setup');
+    },
+    [stop, stopDemoLoop],
+  );
+  const wipe = useCallback(() => resetSession(true), [resetSession]);
+
+  const cancelCalibration = useCallback(() => {
+    if (firstRunRef.current) {
+      // First calibration of a session: nothing worth keeping, go back to setup with the choices intact.
+      void resetSession(false);
+    } else {
+      // Re-calibrating inside a running session: keep the session and its data.
+      stopDemoLoop();
+      stop();
+      setScreen('dashboard');
+    }
+  }, [resetSession, stop, stopDemoLoop]);
+
+  const beginFromSetup = useCallback(() => {
+    if (!consented) return;
+    setError(null);
+    if (setupSource === 'demo') void startDemo();
+    else void start(setupSource, setupSource === 'webcam' ? deviceId || undefined : undefined);
+  }, [consented, setupSource, deviceId, start, startDemo]);
+
+  const checkCamera = useCallback(async () => {
+    setCheckingCamera(true);
+    setError(null);
+    try {
+      setCameras(await requestCameraAccess());
+    } catch (e) {
+      setError(e instanceof CaptureError ? e.message : 'CAMERA CHECK FAILED. Retry, or choose another source.');
+    } finally {
+      setCheckingCamera(false);
+    }
+  }, []);
+
+  const toggleMute = useCallback(() => {
+    const next = !audioRef.current.muted;
+    audioRef.current.muted = next;
+    setMuted(next);
+  }, []);
+
+  const live = phase === 'running' || demoOn;
+
+  // Keyboard: D debug, M mute, 1 and 2 raise a manual scenario (dashboard only). Neither bypasses the 75% rule.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (el && ((el.tagName === 'INPUT' && (el as HTMLInputElement).type !== 'range') || el.tagName === 'TEXTAREA')) return;
+      const k = e.key.toLowerCase();
+      if (k === 'd') setDebug((v) => !v);
+      else if (k === 'm') toggleMute();
+      else if (k === '1' && live && screen === 'dashboard') engineRef.current.force('AI_DETECTED', performance.now());
+      else if (k === '2' && live && screen === 'dashboard') engineRef.current.force('FALSE', performance.now());
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [live, screen, toggleMute]);
+
+  const onStageClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const rect = stageRef.current?.getBoundingClientRect();
+    if (!rect || phase !== 'running') return;
+    trackerRef.current.requestLock([(e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height]);
+  };
+
+  const getSamples = useCallback(() => demoRef.current?.buffer ?? trackerRef.current.samples, []);
+
+  const running = phase === 'running';
+  const isCal = screen === 'calibration';
+  const isDash = screen === 'dashboard';
+  const showLive = isCal || isDash;
+  const aspect = demoOn
+    ? `${DEMO_W} / ${DEMO_H}`
+    : videoRef.current?.videoWidth
+      ? `${videoRef.current.videoWidth} / ${videoRef.current.videoHeight}`
+      : '16 / 9';
+  const calibrating = !engineState || engineState.calibrating;
+  const calStep: CalibrationStep = demoOn ? 'measuring' : phase === 'loading' ? 'loading' : !track?.sample ? 'waiting' : 'measuring';
+  // Only a real fault when the user asked for speech. A deliberate "off" is shown as a neutral status.
+  const speechOff = running && speechEnabled && speech.status !== 'listening';
+  const sourcesBlocked = !consented || phase === 'loading' || session === 'ended' || building || demoOn;
+  const demoBlocked = !consented || building || phase === 'loading' || running || (session !== 'none' && !demoOn);
+
+  return (
+    <div className="mx-auto flex min-h-full max-w-6xl flex-col gap-4 p-4">
+      <CrtOverlay />
+      {previewOpen && report && (
+        <ReportPreview blob={report.blob} filename={report.filename} onClose={() => setPreviewOpen(false)} />
+      )}
+
+      {screen === 'landing' && (
+        <LandingScreen
+          compat={compat}
+          storedSession={session !== 'none'}
+          onBegin={() => setScreen('setup')}
+          onDemo={() => {
+            setSetupSource('demo');
+            setScreen('setup');
+          }}
+          onReviewStored={() => setScreen('dashboard')}
+        />
+      )}
+
+      {screen === 'setup' && (
+        <SetupScreen
+          compat={compat}
+          source={setupSource}
+          onSourceChange={(s) => {
+            setSetupSource(s);
+            setError(null);
+          }}
+          consented={consented}
+          onConsentChange={setConsented}
+          speechEnabled={speechEnabled}
+          onSpeechChange={setSpeechEnabled}
+          cameras={cameras}
+          deviceId={deviceId}
+          onDeviceChange={setDeviceId}
+          cameraPermission={cameraPerm}
+          micPermission={micPerm}
+          checkingCamera={checkingCamera}
+          onCheckCamera={() => void checkCamera()}
+          error={error}
+          storedSession={session !== 'none'}
+          onReviewStored={() => setScreen('dashboard')}
+          onStart={beginFromSetup}
+          onBack={() => {
+            setError(null);
+            setScreen('landing');
+          }}
+        />
+      )}
+
+      {isCal && (
+        <header>
+          <h1 className="font-display text-4xl text-phosphor glow">CALIBRATING BASELINE</h1>
+          <p className="text-sm text-ink/80">Measuring this person&apos;s normal blink rate and gaze spread. No scores or alerts yet.</p>
+        </header>
+      )}
+
+      {isDash && (
+        <>
+          <header className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h1 className="font-display text-5xl text-phosphor glow">FOVEA</h1>
+              <p className="text-sm text-ink/80">Real-time gaze forensics. Video is analyzed in this browser.</p>
+              <span
+                className={`mt-1 inline-block border px-2 py-0.5 text-xs uppercase tracking-wider ${
+                  speechEnabled && !demoOn ? 'border-amber text-amber' : 'border-phosphor-dim text-ink/80'
+                }`}
+                aria-label={speechEnabled && !demoOn ? 'Speech analysis on' : 'Speech analysis off'}
+              >
+                {speechEnabled && !demoOn ? 'SPEECH ON' : 'SPEECH OFF'}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Input source">
+              <button
+                className="btn"
+                disabled={sourcesBlocked || !compat.getUserMedia}
+                aria-pressed={running && kind === 'webcam'}
+                onClick={() => start('webcam', deviceId || undefined)}
+              >
+                Local webcam
+              </button>
+              <button
+                className="btn"
+                disabled={sourcesBlocked || !compat.getDisplayMedia}
+                aria-pressed={running && kind === 'screen'}
+                onClick={() => start('screen')}
+              >
+                Zoom / Teams capture
+              </button>
+              {kind === 'webcam' && cameras.length > 1 && (
+                <label className="text-sm">
+                  <span className="sr-only">Camera</span>
+                  <select
+                    className="border border-phosphor-dim bg-panel px-2 py-1.5 text-sm text-ink"
+                    value={deviceId}
+                    onChange={(e) => {
+                      setDeviceId(e.target.value);
+                      start('webcam', e.target.value);
+                    }}
+                  >
+                    {cameras.map((c, i) => (
+                      <option key={c.deviceId} value={c.deviceId}>
+                        {c.label || `Camera ${i + 1}`}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <button className="btn btn-alert" disabled={phase === 'idle'} onClick={stop}>
+                Stop
+              </button>
+              <button
+                className="btn"
+                aria-pressed={demoOn}
+                disabled={demoBlocked}
+                onClick={() => (demoOn ? void wipe() : void startDemo())}
+                title="Replay a scripted scenario with no camera or microphone"
+              >
+                {demoOn ? 'Exit demo' : 'Demo mode'}
+              </button>
+              <button className="btn" aria-pressed={muted} onClick={toggleMute} title="Mute alert sounds (M)">
+                {muted ? 'Sound off' : 'Sound on'}
+              </button>
+            </div>
+          </header>
+
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Session">
+            <button className="btn" disabled={session === 'none' || building || phase === 'loading'} onClick={() => void endSession()}>
+              {building ? 'Building report...' : 'End session + report'}
+            </button>
+            <button className="btn" disabled={!report} onClick={() => setPreviewOpen(true)}>
+              Preview report
+            </button>
+            {!confirmWipe ? (
+              <button className="btn btn-alert" disabled={session === 'none' && !live} onClick={() => setConfirmWipe(true)}>
+                Wipe session data
+              </button>
+            ) : (
+              <span role="alertdialog" aria-label="Confirm wipe" className="flex items-center gap-2 border border-crimson px-2 py-1 text-sm">
+                Erase all events, photos and the timeline?
+                <button className="btn btn-alert" onClick={() => void wipe()} autoFocus>
+                  Confirm wipe
+                </button>
+                <button className="btn" onClick={() => setConfirmWipe(false)}>
+                  Cancel
+                </button>
+              </span>
+            )}
+            <span className="text-sm text-ink/80" aria-live="polite">
+              {session !== 'none' ? `${eventCount} flagged event${eventCount === 1 ? '' : 's'} stored on this device` : ''}
+            </span>
+          </div>
+
+          <CompatNotice compat={compat} />
+          {error && <ErrorState message={error} onRetry={kind && session !== 'ended' ? () => start(kind, deviceId || undefined) : undefined} />}
+          {demoOn && (
+            <InfoNote>
+              DEMO MODE: scripted simulation, not a real person. No camera or microphone is used. {demoPhase}{' '}
+              ({Math.round(demoProgress * 100)}%)
+            </InfoNote>
+          )}
+          {recovered && session === 'ended' && !report && (
+            <InfoNote>
+              RECOVERED SESSION: data from before a page reload was found on this device. Build the report from it, or
+              wipe it to start a new session.
+            </InfoNote>
+          )}
+          {session === 'ended' && report && (
+            <InfoNote>SESSION ENDED. Download the report, then wipe session data to start a new session.</InfoNote>
+          )}
+          {running && kind === 'screen' && !hasAudio && (
+            <InfoNote>NO TAB AUDIO: share a browser tab to include audio. Continuing with video only.</InfoNote>
+          )}
+          {running && kind === 'screen' && (
+            <InfoNote>Click a face to lock tracking onto it. The largest face is tracked by default.</InfoNote>
+          )}
+          {speechOff && (
+            <InfoNote>
+              NO TRANSCRIPT: VISUAL SIGNALS ONLY. {speech.detail ?? 'Speech recognition is not running.'}
+            </InfoNote>
+          )}
+          {running && speechEnabled && speech.status === 'listening' && (
+            <InfoNote>
+              Video and eye-tracking analysis run entirely in your browser. Nothing is uploaded. Because speech
+              analysis is enabled, Chrome/Edge send microphone audio to their own speech service for transcription.
+            </InfoNote>
+          )}
+        </>
+      )}
+
+      {/*
+        The video stage stays mounted (hidden on landing and setup) because the frame loop holds the video
+        element. It keeps the same position in the tree between the calibration and dashboard screens.
+      */}
+      <main className={showLive ? 'grid gap-4 md:grid-cols-[2fr_1fr]' : 'hidden'}>
+        <div className="flex flex-col gap-4">
+          <div
+            ref={stageRef}
+            className="panel relative w-full cursor-crosshair overflow-hidden"
+            style={{ aspectRatio: aspect }}
+            onClick={onStageClick}
+          >
+            <video
+              ref={videoRef}
+              className="absolute inset-0 h-full w-full object-contain"
+              style={{ display: demoOn ? 'none' : undefined }}
+              muted
+              playsInline
+            />
+            <canvas
+              ref={demoCanvasRef}
+              width={DEMO_W}
+              height={DEMO_H}
+              className="absolute inset-0 h-full w-full object-contain"
+              style={{ display: demoOn ? undefined : 'none' }}
+              aria-label="Simulated subject for demo mode"
+              role="img"
+            />
+            <canvas
+              ref={overlayRef}
+              className="pointer-events-none absolute inset-0 h-full w-full object-contain"
+              aria-hidden="true"
+            />
+            <Stamp alert={stampAlert} />
+            {phase === 'idle' && !demoOn && (
+              <p className="absolute inset-0 flex items-center justify-center text-center text-phosphor-dim">
+                NO SIGNAL. SELECT A SOURCE OR START DEMO MODE.
+              </p>
+            )}
+          </div>
+          {isDash && <EkgTrace getSamples={getSamples} />}
+          {isDash && (
+            <TranscriptPanel
+              status={speech.status}
+              detail={speech.detail}
+              lines={lines}
+              interim={interim}
+              contradiction={contradiction}
+              screenMode={kind === 'screen' && !demoOn}
+              demo={demoOn}
+              speechEnabled={speechEnabled}
+            />
+          )}
+        </div>
+        <div className="flex flex-col gap-4">
+          {isCal && (
+            <CalibrationPanel
+              progress={track?.calibration ?? 0}
+              step={calStep}
+              speechEnabled={speechEnabled}
+              demo={demoOn}
+              onCancel={cancelCalibration}
+            />
+          )}
+          {isDash && (
+            <>
+              <IrisScope sample={track?.sample ?? null} calibrating={calibrating} band={engineState?.band ?? 'NORMAL'} />
+              <Gauge value={engineState?.smoothed ?? 0} band={engineState?.band ?? 'NORMAL'} calibrating={calibrating} />
+              <AlertBanner alerts={alerts} originMs={originRef.current ?? 0} />
+              {engineState && <WhyPanel state={engineState} speechActive={speechEnabled || demoOn} />}
+              <TelemetryPanel track={track} stats={stats} delegate={delegate} />
+            </>
+          )}
+        </div>
+      </main>
+
+      {isDash && (
+        <footer className="pb-2 text-xs text-ink/80">
+          Keys: <kbd>1</kbd> force AI DETECTED scenario, <kbd>2</kbd> force FALSE scenario, <kbd>D</kbd> debug tuning,{' '}
+          <kbd>M</kbd> mute. Forced scenarios still need smoothed confidence above 75%.
+        </footer>
+      )}
+
+      {debug && <DebugPanel onClose={() => setDebug(false)} />}
+    </div>
+  );
+}

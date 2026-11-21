@@ -1,6 +1,6 @@
 # Demo script (under 90 seconds)
 
-This runs Demo Mode, which needs no camera, no microphone and no second person. The timings come from running the bundled scenario through the real detectors and alert gate (`src/demo/demo.test.ts`), and they are measured from the moment you press **Start demo**. The browser run is at most a second or two off. Everything the demo shows is simulated, and the app labels it that way.
+This runs Demo Mode, which needs no camera, no microphone and no second person. The timings come from running the bundled scenario through the real detectors and alert gate (`src/demo/demo.test.ts`), and they are measured from the moment you press **Start demo**. The timings have not yet been checked in a browser, so expect the real run to differ by some seconds. Everything the demo shows is simulated, and the app labels it that way.
 
 ## Before you start
 
@@ -24,7 +24,7 @@ This runs Demo Mode, which needs no camera, no microphone and no second person. 
 | 0:39 | The transcript shows "I have 8 years of experience with Python." A red INCONSISTENCY INDICATOR box shows both quotes side by side. | "A new claim conflicts with the earlier one." |
 | 0:40 | **FALSE** stamp, sound, about 82%. Mark "2" appears on the timeline. | "A contradiction alone would not fire. It coincided with gaze darting." |
 | 0:47-0:58 | The gauge recovers. | "Recovery." |
-| 1:00 | The report preview opens on its own. Scroll: cover, **session observation summary**, timeline, two event pages with photos, methodology. | "End of session builds a PDF, offline, on this device. The summary gives counts, time in each band and the signals involved. There is deliberately no single score or verdict. Each event has the annotated photo, the exact percentage and a plain-English reason." |
+| 1:00 | The report preview opens on its own. Scroll: cover, **session observation summary**, timeline, two event pages with photos, methodology. | "End of session builds a PDF on this device. (Say "offline" only after you have checked it: docs/VERIFICATION.md, section 5.) The summary gives counts, time in each band and the signals involved. There is deliberately no single score or verdict. Each event has the annotated photo, the exact percentage and a plain-English reason." |
 | 1:10 | Press **Download PDF**. Close the preview, then press **Wipe session data** and confirm. | "One button erases everything and resets consent and the speech choice." |
 
 ## If something goes wrong
@@ -44,6 +44,6 @@ This runs Demo Mode, which needs no camera, no microphone and no second person. 
 3. Put a paragraph on a second monitor, off to the side. Read it line by line at a normal pace for about 10 seconds. Expect AI DETECTED about 10 seconds in, if the thresholds suit your setup.
 4. For FALSE with a contradiction, **speech analysis must be switched on at setup**. It sends microphone audio to your browser's speech service, so tell everyone involved. Say "I have 5 years of experience with Python", wait, then say "I have 8 years of experience with Python" while glancing around quickly. With speech off, FALSE can still fire from visual stress signals alone, such as fast gaze darting together with a blink spike, but there will be no contradiction quotes.
 5. To show **Pause**, press it during the session. The overlay says PAUSED, the camera stays on, and **Resume** continues without recalibrating.
-6. For Zoom or Teams, choose **Zoom / Teams capture** and share the call window. Click the other person's face to lock onto it. Remember the app hears only the microphone, and window sharing has no audio.
+6. For Zoom or Teams, choose **Zoom / Teams capture** and share the call window. Click the other person's face to lock onto it. Remember the app hears only the microphone. Shared audio is requested only if speech analysis is ticked (and never analyzed), and window sharing never has audio.
 
 The live path has not been tested on real hardware, so rehearse it before you rely on it.

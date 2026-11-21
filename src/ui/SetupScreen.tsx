@@ -147,8 +147,9 @@ export function SetupScreen(p: Props) {
           )}
           {p.source === 'screen' && (
             <p className="text-ink/80">
-              The browser will ask you to choose a window or tab to share. Sharing a browser tab can include its audio.
-              Sharing a window cannot. Speech analysis hears the microphone only, never shared audio.
+              The browser will ask you to choose a window or tab to share. Fovea asks for the shared tab&apos;s audio
+              only if speech analysis is ticked, and even then it does not analyze it: speech analysis hears the
+              microphone only. Sharing a window never includes audio.
             </p>
           )}
           {demo && (

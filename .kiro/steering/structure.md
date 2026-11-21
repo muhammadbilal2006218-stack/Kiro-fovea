@@ -2,29 +2,45 @@
 
 ```
 .kiro/
-  specs/<feature>/{requirements,design,tasks}.md
+  specs/<feature>/{requirements,design,tasks}.md   capture, tracking, detection-engine, confidence-gauge,
+                                                   evidence-capture, pdf-report, ui-theme, frontend-contract
   steering/{product,tech,structure,style}.md
-  hooks/*.json
-public/models/            face_landmarker.task + wasm (same-origin)
-public/fonts/             self-hosted IBM Plex Mono, VT323
+  hooks/*.json                                     Kiro v1 hook files (see the README, Hooks)
+.githooks/pre-commit                               git hook: runs both guard scripts
+docs/                                              DEMO_SCRIPT.md, VIDEO_OUTLINE.md, VERIFICATION.md
+public/models/                                     face_landmarker.task + wasm/ (same origin, no CDN)
+scripts/check-no-network.mjs                       network-API guard (npm run check:network)
+scripts/check-tokens.mjs                           raw-hex guard (npm run check:tokens)
 src/
-  capture/                getUserMedia / getDisplayMedia, frame loop, FPS governor
-  tracking/               FaceLandmarker wrapper, EAR, gaze, head pose, baseline, overlay
-  detectors/              pure functions: reading, darting, blink, dwell, claims, latency (+ *.test.ts)
-  fusion/                 config.ts, fuse.ts (weights, smoothing, alert gating)
-  speech/                 SpeechRecognition wrapper, claim extraction, contradiction check
-  evidence/               frame annotation, event store (memory + IndexedDB), caps
-  report/                 jsPDF builder, trust score, timeline chart, explanations
-  demo/                   scripted landmark scenario + shortcuts
-  audio/                  Web Audio alert synth, mute, unlock
-  ui/                     React components, theme, gauge, iris-scope, EKG trace, stamps
-  App.tsx, main.tsx
-scripts/check-no-network.mjs   grep guard used by the commit hook
-scripts/check-tokens.mjs       color-token guard used by the UI hook
+  capture/    getUserMedia / getDisplayMedia, permission helpers, frame loop, FPS governor, face select, compat
+  tracking/   model loader, features (EAR, iris, head pose, gaze), blink, saccades, baseline, overlay, tracker
+  detectors/  pure functions: reading, darting, blink spike, dwell, latency, claims and contradictions (+ *.test.ts)
+  fusion/     config.ts, configStore.ts, fuse.ts (weights, smoothing, bands), alertGate.ts, engine.ts
+  speech/     SpeechRecognition wrapper (opt-in, auto-restart)
+  evidence/   frame annotation, event store (memory + IndexedDB), image cap, plain-English explanations
+  report/     observationSummary.ts (counts, time in each band, signals involved), timelineChart.ts, buildReport.ts (jsPDF)
+  demo/       scripted scenario, player, synthetic gaze and face drawing
+  audio/      Web Audio alert synth, mute, unlock
+  theme/      tokens.ts (single source for the colors)
+  ui/         screens (LandingScreen, SetupScreen, CalibrationPanel), dashboard panels, notices, contract.ts
+  App.tsx     screen state, capture and tracking wiring, session control (start, pause, resume, end, wipe)
+  main.tsx, index.css
 ```
+
+## There is no `src/cv/`
+
+The camera, model, tracker and engine wiring lives in `src/App.tsx`, `src/capture/` and `src/tracking/`. No `src/cv/index.ts` facade exists. If the computer vision work is later moved behind one, update this file and the frontend-contract spec first, because the UI depends on the shapes documented there.
 
 ## Rules
 
-- Dependencies point downward: ui -> fusion -> detectors; capture -> tracking -> detectors. `detectors` imports nothing from the other folders.
+- **Imports between `src/` folders** (checked by scanning the non-test imports; test files may import more):
+  - `detectors`, `capture` and `audio` import nothing from other `src/` folders.
+  - `tracking` imports `capture` (the face picker), `detectors` and `theme`.
+  - `fusion` imports `detectors`. `speech` imports `capture` (compat check).
+  - `evidence` imports `detectors`, `fusion`, `tracking` and `theme`.
+  - `report` imports `evidence`, `fusion` and `theme`.
+  - `demo` imports `detectors`, `fusion`, `tracking` and `theme`.
+  - `ui` imports the others, and takes shared types from `ui/contract.ts`.
+- `detectors` must stay free of DOM, clocks and imports from the other folders.
 - One spec per feature area; code folder names match spec names where possible.
 - Do not create new top-level folders without updating this file.

@@ -1,0 +1,19 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "ui-typecheck-on-save",
+      "description": "Type-check when a UI, theme, CSS or config file is saved. The style rules live in .kiro/steering/style.md.",
+      "trigger": "PostFileSave",
+      "matcher": "(src[\\\\/]ui[\\\\/].*\\.tsx?$)|(src[\\\\/]App\\.tsx$)|(src[\\\\/]theme[\\\\/].*\\.ts$)|(src[\\\\/].*\\.css$)|(tailwind\\.config\\.ts$)|(index\\.html$)",
+      "action": { "type": "command", "command": "npm run lint" }
+    },
+    {
+      "name": "ui-color-tokens-on-save",
+      "description": "Fail on any raw hex color outside src/theme/tokens.ts when a UI, theme, CSS or config file is saved.",
+      "trigger": "PostFileSave",
+      "matcher": "(src[\\\\/]ui[\\\\/].*\\.tsx?$)|(src[\\\\/]App\\.tsx$)|(src[\\\\/]theme[\\\\/].*\\.ts$)|(src[\\\\/].*\\.css$)|(tailwind\\.config\\.ts$)|(index\\.html$)",
+      "action": { "type": "command", "command": "npm run check:tokens" }
+    }
+  ]
+}

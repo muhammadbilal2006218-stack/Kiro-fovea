@@ -20,9 +20,13 @@ Detectors for "AI DETECTED" (reading) and "FALSE" (stress/inconsistency), plus s
 11. THE system SHALL fire FALSE only when a contradiction or stress cluster coincides with at least one visual signal.
 
 ### Degraded modes
-12. IF no transcript is available, THEN THE engine SHALL run on visual signals only and the UI SHALL state "NO TRANSCRIPT: VISUAL SIGNALS ONLY".
+12. IF speech analysis is off, THEN THE engine SHALL run on visual signals only, THE contradiction and latency signals SHALL be shown as disabled, and THE UI SHALL show the neutral status "SPEECH: OFF (VISUAL SIGNALS ONLY)". IF speech analysis is on but no transcript is available, THEN THE engine SHALL run on visual signals only and THE UI SHALL show the fault status "NO TRANSCRIPT: VISUAL SIGNALS ONLY" with the reason.
 13. IF speech recognition ends, THEN THE system SHALL restart it automatically; IF restart fails, THE UI SHALL say so.
 14. WHILE calibration is active, THE detectors SHALL emit no scores.
 
 ### Testability
 15. Every detector SHALL be a pure function with Vitest tests using synthetic landmark/gaze sequences, including a positive and a negative case each.
+
+### Speech is opt-in
+16. THE system SHALL NOT create a speech recognizer or request the microphone unless the user ticked the speech-analysis checkbox on the Setup screen. The choice SHALL be held in memory for the session only, SHALL default to off, and SHALL be reset by a wipe. Demo Mode SHALL never use the microphone.
+17. WHEN a session is paused, THE system SHALL stop speech recognition. WHEN it resumes and speech analysis is on, THE system SHALL start it again.

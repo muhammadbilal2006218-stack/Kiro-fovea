@@ -109,6 +109,8 @@ export interface CvEventUpdate {
 /* ---------- Errors ---------- */
 
 export type CvErrorCode =
+  | 'permission_denied'
+  | 'no_camera'
   | 'device_lost'
   | 'source_not_ready'
   | 'model_load_failed'

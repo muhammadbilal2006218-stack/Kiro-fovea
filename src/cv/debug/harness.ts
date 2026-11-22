@@ -1,0 +1,253 @@
+// Standalone real-camera harness for the CV facade. Debug only, never part of the app.
+// It uses the production facade and pipeline. Measurement taps only observe timings (see probe.ts).
+// No resolution, threshold or config value is changed here.
+import { startWebcam, stopStream, type CaptureSession } from '../../capture/sources';
+import { colors } from '../../theme/tokens';
+import { drawOverlay } from '../../tracking/overlay';
+import { defaultDeps } from '../defaults';
+import { createEngineWith } from '../engine';
+import { isCvError, mapCaptureError } from '../errors';
+import type { CvError, CvEvent, FrameObservation } from '../types';
+import { Recorder, Rolling, toMarkdown, type MeasureResult } from './measure';
+import { withProbes } from './probe';
+
+const MEASURE_MS = 30000;
+const DEFAULT_MACHINE =
+  'Windows 10 Enterprise 22H2, Intel Core i5-1235U, 8 GB RAM, Intel UHD Graphics (integrated, no dedicated GPU)';
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const ui = {
+  faces: $<HTMLSelectElement>('faces'),
+  start: $<HTMLButtonElement>('start'),
+  pause: $<HTMLButtonElement>('pause'),
+  stop: $<HTMLButtonElement>('stop'),
+  measure: $<HTMLButtonElement>('measure'),
+  copy: $<HTMLButtonElement>('copy'),
+  machine: $<HTMLInputElement>('machine'),
+  msg: $('msg'),
+  video: $<HTMLVideoElement>('video'),
+  overlay: $<HTMLCanvasElement>('overlay'),
+  delegate: $('delegate'),
+  numFaces: $('numFaces'),
+  fps: $('fps'),
+  target: $('target'),
+  latency: $('latency'),
+  detect: $('detect'),
+  startMs: $('startMs'),
+  res: $('res'),
+  state: $('state'),
+  status: $('status'),
+  faceCount: $('faceCount'),
+  gaze: $('gaze'),
+  blink: $('blink'),
+  events: $<HTMLUListElement>('events'),
+  results: $('results'),
+};
+
+// Theme tokens as CSS variables, so the page has no raw colors.
+const root = document.documentElement.style;
+root.setProperty('--bg', colors.void);
+root.setProperty('--panel', colors.panel);
+root.setProperty('--fg', colors.ink);
+root.setProperty('--dim', colors['phosphor-dim']);
+root.setProperty('--accent', colors.phosphor);
+root.setProperty('--warn', colors.amber);
+root.setProperty('--err', colors.crimson);
+ui.machine.value = DEFAULT_MACHINE;
+
+const detectWindow = new Rolling(60);
+let recorder: Recorder | null = null;
+let measureTimer: ReturnType<typeof setTimeout> | null = null;
+const results: MeasureResult[] = [];
+
+const engine = createEngineWith(
+  withProbes(defaultDeps(), {
+    onStats: (s) => {
+      ui.fps.textContent = String(s.fps);
+      ui.target.textContent = String(s.targetFps);
+      ui.target.className = s.targetFps === 15 ? 'warn' : '';
+      ui.latency.textContent = s.latencyMs.toFixed(1);
+      recorder?.addStats(s);
+    },
+    onDetect: (ms) => {
+      detectWindow.push(ms);
+      recorder?.addDetect(ms);
+    },
+  }),
+);
+
+let session: CaptureSession | null = null;
+let numFaces = 1;
+let delegate: string | null = null;
+let startMs: number | null = null;
+const events = new Map<string, CvEvent>();
+
+const say = (text: string, cls = '') => {
+  ui.msg.textContent = text;
+  ui.msg.className = cls;
+};
+const showError = (e: CvError) => say(`${e.code}: ${e.message}${e.recoverable ? '' : ' (not recoverable)'}`, 'err');
+
+function setButtons(): void {
+  const s = engine.state;
+  const live = s === 'running' || s === 'paused';
+  ui.start.disabled = s === 'starting' || s === 'running';
+  ui.start.textContent = s === 'paused' ? 'Resume on camera' : 'Start camera';
+  ui.pause.disabled = !live;
+  ui.pause.textContent = s === 'paused' ? 'Resume' : 'Pause';
+  ui.stop.disabled = !live;
+  ui.measure.disabled = s !== 'running' || recorder !== null;
+  ui.copy.disabled = results.length === 0;
+  ui.state.textContent = s;
+}
+
+function cancelMeasure(reason: string): void {
+  if (!recorder) return;
+  recorder = null;
+  if (measureTimer) clearTimeout(measureTimer);
+  measureTimer = null;
+  say(`Measurement cancelled: ${reason}.`, 'warn');
+}
+
+function renderResults(): void {
+  ui.results.textContent = results.length
+    ? toMarkdown(results, ui.machine.value, navigator.userAgent)
+    : 'No measurements yet.';
+}
+
+function renderEvents(): void {
+  const list = [...events.values()].sort((a, b) => b.startMs - a.startMs).slice(0, 8);
+  ui.events.replaceChildren(
+    ...list.map((e) => {
+      const li = document.createElement('li');
+      const when = `${(e.startMs / 1000).toFixed(1)} s${e.endMs === null ? ' (ongoing)' : ` to ${(e.endMs / 1000).toFixed(1)} s`}`;
+      li.textContent = `${e.type} ${when}, pattern confidence ${Math.round(e.confidence * 100)}%${e.forced ? ', FORCED (demo)' : ''}`;
+      const ex = document.createElement('small');
+      ex.textContent = e.explanation;
+      const lim = document.createElement('small');
+      lim.textContent = `Limitations: ${e.limitations}`;
+      li.append(ex, lim);
+      return li;
+    }),
+  );
+}
+
+engine.onStateChange(() => {
+  if (engine.state !== 'running') cancelMeasure(`engine is ${engine.state}`);
+  setButtons();
+});
+engine.onError((e) => showError(e));
+engine.onEvent((u) => {
+  events.set(u.event.id, u.event);
+  renderEvents();
+});
+engine.onObservation((o: FrameObservation) => {
+  delegate = o.delegate;
+  ui.delegate.textContent = o.delegate ?? 'n/a';
+  ui.delegate.className = o.delegate === 'CPU' ? 'warn' : '';
+  ui.status.textContent = o.calibration.complete
+    ? o.status
+    : `${o.status} (${Math.round(o.calibration.progress * 100)}%)`;
+  ui.faceCount.textContent = String(o.faceCount);
+  ui.gaze.textContent =
+    o.gaze.x === null ? o.gaze.direction : `${o.gaze.direction} (x ${o.gaze.x.toFixed(1)}, y ${o.gaze.y?.toFixed(1)} deg)`;
+  ui.blink.textContent = o.blink.ratePerMinute === null ? 'n/a (calibrating)' : o.blink.ratePerMinute.toFixed(1);
+  const d = detectWindow;
+  ui.detect.textContent = d.mean === null ? 'n/a' : `${d.mean.toFixed(1)} / ${d.p95?.toFixed(1)}`;
+  recorder?.addFrame(o.calibration.complete, o.faceCount);
+});
+engine.onFrame((f) => {
+  const c = ui.overlay;
+  const v = ui.video;
+  if (c.width !== v.videoWidth) c.width = v.videoWidth;
+  if (c.height !== v.videoHeight) c.height = v.videoHeight;
+  drawOverlay(c, f.track);
+});
+
+async function ensureCamera(): Promise<void> {
+  const alive = session?.stream.getVideoTracks().some((t) => t.readyState === 'live');
+  if (session && alive) return;
+  if (session) stopStream(session.stream);
+  // Same capture call and constraints the app uses. Video only.
+  session = await startWebcam(undefined, false);
+  ui.video.srcObject = session.stream;
+  await ui.video.play();
+  ui.res.textContent = `${ui.video.videoWidth} x ${ui.video.videoHeight} (analysis frame: longest side 640, frame loop default)`;
+}
+
+async function start(): Promise<void> {
+  say('Starting...');
+  try {
+    await ensureCamera();
+  } catch (e) {
+    showError(mapCaptureError(e));
+    return;
+  }
+  const wasPaused = engine.state === 'paused';
+  numFaces = Number(ui.faces.value);
+  const t0 = performance.now();
+  try {
+    await engine.start(ui.video, { numFaces });
+  } catch (e) {
+    if (isCvError(e)) showError(e);
+    else say(String(e), 'err');
+    return;
+  }
+  if (!wasPaused) {
+    startMs = performance.now() - t0;
+    detectWindow.clear();
+    events.clear();
+    renderEvents();
+  }
+  ui.numFaces.textContent = String(numFaces);
+  ui.startMs.textContent = startMs === null ? 'n/a' : startMs.toFixed(0);
+  say(wasPaused ? 'Resumed.' : 'Running. Calibration takes 10 s.');
+}
+
+ui.start.addEventListener('click', () => void start());
+ui.pause.addEventListener('click', () => {
+  if (engine.state === 'paused') engine.resume();
+  else engine.pause();
+});
+ui.stop.addEventListener('click', () => {
+  engine.stop();
+  say('Stopped. The camera stays on until you close the page.');
+});
+ui.faces.addEventListener('change', () => {
+  // A different face count needs a new model instance: stop and start a new session.
+  if (engine.state === 'running' || engine.state === 'paused') {
+    engine.stop();
+    void start();
+  }
+});
+ui.measure.addEventListener('click', () => {
+  if (engine.state !== 'running' || recorder) return;
+  const t0 = performance.now();
+  recorder = new Recorder({ numFaces, delegate, startMs }, t0);
+  say(`Measuring ${MEASURE_MS / 1000} s with numFaces ${numFaces}...`);
+  setButtons();
+  measureTimer = setTimeout(() => {
+    const r = recorder;
+    recorder = null;
+    measureTimer = null;
+    if (!r) return;
+    const res = r.finish(performance.now());
+    results.push(res);
+    renderResults();
+    say(res.calibratedThroughout ? 'Measurement added.' : 'Measurement added, but part of it was during calibration.', res.calibratedThroughout ? '' : 'warn');
+    setButtons();
+  }, MEASURE_MS);
+});
+ui.copy.addEventListener('click', () => {
+  void navigator.clipboard
+    .writeText(toMarkdown(results, ui.machine.value, navigator.userAgent))
+    .then(() => say('Results copied.'))
+    .catch(() => say('Copy failed. Select the text in the results box instead.', 'warn'));
+});
+ui.machine.addEventListener('input', renderResults);
+window.addEventListener('pagehide', () => {
+  engine.stop();
+  // The harness owns this stream (the facade never stops it).
+  if (session) stopStream(session.stream);
+});
+setButtons();

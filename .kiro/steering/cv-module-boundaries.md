@@ -7,7 +7,7 @@ fileMatchPattern: "src/cv/**"
 
 - Ownership: `src/cv/**` belongs to the CV developer. The frontend developer owns the rest of `src/` (React, Vite, UI, camera/screen-share UI, charts, reports).
 - `src/cv/` is a thin facade over the existing `src/capture`, `src/tracking`, `src/detectors` and `src/fusion` code. It composes and adapts them. It does not reimplement tracking, detection or fusion.
-- Allowed imports from `src/cv/`: `capture`, `tracking`, `detectors`, `fusion`, and `demo` (mock engine only). Not allowed: React, `src/ui`, `src/App.tsx`, `evidence`, `report`, `speech`, `audio`. Dependency direction: `ui -> cv -> fusion/tracking/capture -> detectors`.
+- Allowed imports from `src/cv/`: `capture`, `tracking`, `detectors`, `fusion`, `demo` (mock engine only), and `theme/tokens` (debug harness under `src/cv/debug/` only, for colors). Not allowed: React, `src/ui`, `src/App.tsx`, `evidence`, `report`, `speech`, `audio`. Dependency direction: `ui -> cv -> fusion/tracking/capture -> detectors`.
 - Do not edit existing modules, frontend files, `package.json` scripts, bundler config or shared steering without the owner's agreement. Changes to existing modules are proposed to their owner, with data.
 - The alert gate stays in `src/fusion/alertGate.ts`. `src/cv/` must not compare confidence to an alert threshold or read `cfg.alert`.
 - The clock is `performance.now()`. Session-relative times are derived from it as `clockMs - originMs`. No other clock source.

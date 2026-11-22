@@ -1,0 +1,16 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "CV claims check on save",
+      "description": "When a file in src/cv is saved, run the claims test that scans CV strings, identifiers and emitted event text for verdict language.",
+      "trigger": "PostFileSave",
+      "matcher": "src/cv/.*[^/]*\\.ts$",
+      "action": {
+        "type": "command",
+        "command": "npx vitest --run src/cv/claims.test.ts"
+      },
+      "enabled": true
+    }
+  ]
+}

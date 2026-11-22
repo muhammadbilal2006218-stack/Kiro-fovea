@@ -1,6 +1,6 @@
 ﻿# CV Engine: Implementation Tasks (revision 2)
 
-Status: APPROVED. Milestones 0 and 1 are done and waiting for review. M2 and M3 come next.
+Status: APPROVED. M0, M1 and M2 are done. The M3 harness (3.1) is built. M3 measurements (3.2 onward) are waiting for runs on the demo laptop. No tuning before real recordings.
 Supersedes the first task list. `requirements.md` and `design.md` were revised to match (task 0.5).
 
 ## Decisions
@@ -66,20 +66,22 @@ Rules for the facade:
 **Test M1 (done):** `npm test` (144 tests, 50 of them in `src/cv`), `npm run lint`, `npm run check:network` and `npm run check:tokens` pass. No tracked file was modified.
 
 ## Milestone 2: Facade over the real pipeline
-- [ ] 2.1 `src/cv/index.ts`: `createEngine()`. State machine and subscriptions per design 4.4 (`onObservation`, `onEvent`, `onError`, `onStateChange`, unsubscribe, subscriber isolation).
-- [ ] 2.2 `start(video, config)`: call `loadLandmarker`, create `Tracker` and `Engine` (config through the existing `fusion/configStore`), run `startFrameLoop`. The `process` callback follows the same order as `App.tsx`: `detectForVideo` -> `Tracker.update` -> `Engine.step` -> adapters -> emit. Accept `originMs`. Validate video readiness with `videoReadyTimeoutMs`.
-- [ ] 2.3 `stop()`, `pause()`, `resume()`: one place for the sequence `App.tsx` does by hand (stop loop; on resume `Engine.reset()`, clear `tracker.samples`, restart the loop). Closes the landmarker on `stop()`. No edits to `Tracker` or `Engine`.
-- [ ] 2.4 Errors: `device_lost` through `watchStreamEnd`, `model_load_failed` from `loadLandmarker`, `source_not_ready` timeout, `invalid_state`, `start_aborted`, and `processing_failed` after repeated frame exceptions. Errors before start resolves reject `start()`, later ones go to `onError`.
-- [ ] 2.5 Speech and forced-demo hooks: decide with the frontend developer whether the facade passes through `addTranscript`, `onSpeechStart`, `onSpeechEnd`, `setSpeechCadence` and `force`, or whether `App.tsx` keeps a handle on the `Engine` and `Tracker`. Speech stays outside the CV scope. The facade must not stop `App.tsx` from using it.
-- [ ] 2.6 `getSummary()` wired to the aggregator.
-- [ ] 2.7 Tests with injected fakes for `loadLandmarker`, `startFrameLoop` and the clock: start and stop sequence, abort during start, double start, pause and resume resets, device loss, emitted timestamps equal `t - originMs`, and a check that the facade never reads alert thresholds.
+- [x] 2.1 `src/cv/index.ts`: `createEngine()`. State machine and subscriptions per design 4.4 (`onObservation`, `onEvent`, `onError`, `onStateChange`, unsubscribe, subscriber isolation).
+- [x] 2.2 `start(video, config)`: call `loadLandmarker`, create `Tracker` and `Engine` (config through the existing `fusion/configStore`), run `startFrameLoop`. The `process` callback follows the same order as `App.tsx`: `detectForVideo` -> `Tracker.update` -> `Engine.step` -> adapters -> emit. Accept `originMs`. Validate video readiness with `videoReadyTimeoutMs`.
+- [x] 2.3 `stop()`, `pause()`, `resume()`: one place for the sequence `App.tsx` does by hand (stop loop; on resume `Engine.reset()`, clear `tracker.samples`, restart the loop). Closes the landmarker on `stop()`. No edits to `Tracker` or `Engine`.
+- [x] 2.4 Errors: `device_lost` through `watchStreamEnd`, `model_load_failed` from `loadLandmarker`, `source_not_ready` timeout, `invalid_state`, `start_aborted`, and `processing_failed` after repeated frame exceptions. Errors before start resolves reject `start()`, later ones go to `onError`.
+- [x] 2.5 Pass-through (decided): `addTranscript`, `onSpeechStart`, `onSpeechEnd`, `setSpeechCadence`, and `force` (debug/demo only; events carry `forced: true`). Speech capture stays outside the CV scope.
+- [x] 2.6 `getSummary()` wired to the aggregator.
+- [x] 2.7 Tests with injected fakes for `loadLandmarker`, `startFrameLoop` and the clock: start and stop sequence, abort during start, double start, pause and resume resets, device loss, emitted timestamps equal `t - originMs`, and a check that the facade never reads alert thresholds.
+- [x] 2.9 UI-only `onFrame`: `{ track: TrackOutput, engine: EngineState, alert: AlertEvent | null }` per frame, typed in `src/cv/uiOnly.ts`, returned by `createEngine()` as `CvUiEngine`. Not on `FoveaEngine`, not in the contract version, excluded from the claims scan (`UI_ONLY_FILES`).
+- [x] 2.10 Error codes `permission_denied` and `no_camera` added. They come from `mapCaptureError()` (existing `CaptureError`/`mapError`), because the frontend owns capture.
 - [ ] 2.8 Migration note for the frontend developer on swapping `App.tsx` over to the facade. The swap is their change. I do not edit `App.tsx`.
 
-**Test M2:** unit tests with fakes. Then one live run in the standalone harness (M3) to confirm the real sequence works.
+**Test M2 (done):** 38 tests in `src/cv/engine.test.ts` with injected fakes (clock, landmarker, manual frame loop, tracker, fusion, a `MediaStream` whose tracks count `stop()` calls). No camera, no model download. `npm test`, `npm run lint`, `npm run check:network`, `npm run check:tokens` pass. A live run in the harness (M3) is still needed.
 
 ## Milestone 3: Real-camera testing
-- [ ] 3.1 Standalone harness: `src/cv/debug/harness.html` and its own `vite.cv-harness.config.ts`. It does not change the app's `vite.config.ts` or `index.html`. It shows landmarks by reusing `tracking/overlay.ts`, and shows the facade's observations, events, `processingFps`, `targetFps` and delegate (GPU or CPU).
-- [ ] 3.2 Performance measurements on the demo laptop in Chrome and Edge on Windows: GPU and CPU paths, FPS and latency from `LoopStats`, how often the governor drops to 15 FPS. Recorded in `docs/cv-validation.md`. No FPS promise before this.
+- [x] 3.1 Standalone harness in `src/cv/debug/` (`index.html`, `harness.ts`, `probe.ts`, `measure.ts`, own `vite.config.ts`). Run: `npx vite --config src/cv/debug/vite.config.ts`, open http://localhost:5174. Shows delegate, numFaces, FPS, governor target, loop latency, detect mean/p95, start time, overlay and neutral events. "Measure 30 s" adds a row. "Copy results" gives a markdown table. See design section 12.
+- [ ] 3.2 Performance measurements on the demo laptop (Windows 10 Enterprise 22H2, Intel Core i5-1235U, 8 GB RAM, Intel UHD Graphics integrated, no dedicated GPU) in Chrome and Edge: numFaces 1 vs 4 (and 2), delegate as chosen by `loadLandmarker` (forced CPU needs the proposal in `proposal-delegate-override.md`), FPS and latency from `LoopStats`, how often the governor drops to 15 FPS. Recorded in `docs/cv-validation.md`. No FPS promise before this.
 - [ ] 3.3 Lifecycle tests on the real camera: 50 start/stop cycles, pause/resume, unplugging the camera, permission revoked, covering the lens, two faces. Check tracks, listeners and memory.
 - [ ] 3.4 30-minute soak: memory and FPS.
 - [ ] 3.5 Accuracy checks, measure only: 5-target gaze test for the direction label, a 20-blink count per person, glasses and dim light. Problems in `src/tracking` or `src/detectors` are reported to their owner with data. I do not patch them.
@@ -109,10 +111,9 @@ Rules for the facade:
 
 ## Hooks
 Existing hooks (`detector-tests`, `no-network-guard`, `ui-style-check`) stay as they are and already cover `src/**`. `detector-tests` does not trigger on `src/cv/**`.
-- [ ] H.1 (shown in design section 10, waiting for your approval) One new hook, `.kiro/hooks/cv-claims-check.kiro.hook`: on save of `src/cv/**/*.ts`, run only the claims test (`vitest --run src/cv/claims`). Read-only. It touches nothing outside `src/cv/`. Shown to you before it is created, after task 1.8.
+- [x] H.1 `.kiro/hooks/cv-claims-check.json` (IDE hook format, `PostFileSave`, matcher on `src/cv/**.ts`): runs `npx vitest --run src/cv/claims.test.ts`. Read-only, enabled. The legacy `cv-claims-check.kiro.hook` was deleted so the check runs once per save.
 - My earlier type-check-and-test hook is dropped, because `npm run lint` and `npm test` already exist and the existing hooks run them.
 
 ## Open questions
-1. Frontend developer: `start(video)` ownership, a UI-only `onFrame` subscription for landmarks and raw alerts (design section 8), and displaying `limitations`.
-2. Demo laptop model, for the M3 measurements.
-3. Hook H.1: approve or change.
+1. Frontend developer: review contract v1.1, `onFrame`, and `proposal-delegate-override.md` (not sent yet).
+2. M3 measurement results from the demo laptop (pending).

@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Fovea CV harness (debug)</title>
+    <style>
+      body { margin: 0; font: 13px/1.4 ui-monospace, Consolas, monospace; background: var(--bg); color: var(--fg); }
+      header { padding: 8px 12px; border-bottom: 1px solid var(--dim); display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+      header h1 { font-size: 14px; margin: 0 12px 0 0; }
+      button, select, input { font: inherit; background: var(--panel); color: var(--fg); border: 1px solid var(--dim); padding: 3px 8px; }
+      button:disabled { opacity: 0.5; }
+      button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); }
+      main { display: grid; grid-template-columns: minmax(320px, 640px) 1fr; gap: 12px; padding: 12px; }
+      .stage { position: relative; }
+      .stage video, .stage canvas { width: 100%; display: block; }
+      .stage canvas { position: absolute; inset: 0; pointer-events: none; }
+      table { border-collapse: collapse; }
+      td, th { padding: 2px 8px; border-bottom: 1px solid var(--dim); text-align: left; vertical-align: top; }
+      th { font-weight: normal; opacity: 0.8; }
+      .big { font-size: 20px; }
+      .warn { color: var(--warn); }
+      .err { color: var(--err); }
+      #events li { margin-bottom: 6px; }
+      #events small { display: block; opacity: 0.8; }
+      pre { white-space: pre-wrap; background: var(--panel); padding: 8px; border: 1px solid var(--dim); }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>FOVEA CV HARNESS (DEBUG ONLY)</h1>
+      <label>numFaces
+        <select id="faces">
+          <option value="1" selected>1</option>
+          <option value="2">2</option>
+          <option value="4">4</option>
+        </select>
+      </label>
+      <button id="start">Start camera</button>
+      <button id="pause" disabled>Pause</button>
+      <button id="stop" disabled>Stop</button>
+      <button id="measure" disabled>Measure 30 s</button>
+      <button id="copy" disabled>Copy results</button>
+      <label>Machine <input id="machine" size="60" /></label>
+      <span id="msg" role="status"></span>
+    </header>
+    <main>
+      <div class="stage">
+        <video id="video" muted playsinline></video>
+        <canvas id="overlay"></canvas>
+      </div>
+      <div>
+        <table aria-label="Live performance">
+          <tr><th>Delegate</th><td id="delegate" class="big">n/a</td></tr>
+          <tr><th>numFaces (model)</th><td id="numFaces" class="big">n/a</td></tr>
+          <tr><th>Processing FPS</th><td id="fps" class="big">n/a</td></tr>
+          <tr><th>Governor target FPS</th><td id="target">n/a</td></tr>
+          <tr><th>Loop latency ms (mean of 30 frames)</th><td id="latency" class="big">n/a</td></tr>
+          <tr><th>detectForVideo ms (mean / p95, last 60)</th><td id="detect">n/a</td></tr>
+          <tr><th>Start time ms (incl. model load)</th><td id="startMs">n/a</td></tr>
+          <tr><th>Camera resolution</th><td id="res">n/a</td></tr>
+          <tr><th>Engine state</th><td id="state">idle</td></tr>
+          <tr><th>Tracking status</th><td id="status">n/a</td></tr>
+          <tr><th>Faces in frame</th><td id="faceCount">n/a</td></tr>
+          <tr><th>Gaze direction (image left/right)</th><td id="gaze">n/a</td></tr>
+          <tr><th>Blink rate / min</th><td id="blink">n/a</td></tr>
+        </table>
+        <h2>Events (neutral, from onEvent)</h2>
+        <ul id="events"></ul>
+        <h2>Measurements</h2>
+        <p>Wait for calibration to finish (10 s) before measuring. Keep this tab visible: browsers slow down hidden tabs.</p>
+        <pre id="results">No measurements yet.</pre>
+      </div>
+    </main>
+    <script type="module" src="./harness.ts"></script>
+  </body>
+</html>

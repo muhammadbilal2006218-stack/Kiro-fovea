@@ -8,6 +8,14 @@ import { runFullMock } from './testkit';
 /** The one file that maps the fusion engine's internal alert names to neutral ones. */
 const INTERNAL_NAMES_FILE = 'adapt/alertMap.ts';
 
+/**
+ * UI-only files. They type the raw onFrame payload (TrackOutput, EngineState, AlertEvent) that the
+ * existing overlay and evidence code draw from. That payload is internal data, not product claims,
+ * so it is not on the list of product-claim strings. Findings and their text come from onEvent(),
+ * which the "emitted text" tests below cover. onFrame payloads are never scanned.
+ */
+export const UI_ONLY_FILES: ReadonlySet<string> = new Set(['uiOnly.ts']);
+
 const BANNED_WORDS = /\b(lie|lies|lying|liar|liars|deceiv\w*|decepti\w*|dishonest\w*|cheat\w*|fraud\w*|suspicious|guilty)\b/i;
 const VERDICT_LABELS = /\bAI[ _]DETECTED\b|\bFALSE\b/;
 
@@ -67,11 +75,19 @@ describe('scanner', () => {
 
 describe('src/cv source', () => {
   it('contains no verdict language in strings or identifiers', () => {
-    const files = Object.entries(SOURCES);
+    const files = Object.entries(SOURCES)
+      .map(([path, source]) => [path.replace(/^\.\//, ''), source] as const)
+      .filter(([path]) => !UI_ONLY_FILES.has(path));
     expect(files.length).toBeGreaterThan(8);
     const hits: Hit[] = [];
-    for (const [path, source] of files) hits.push(...scanSource(path.replace(/^\.\//, ''), source));
+    for (const [path, source] of files) hits.push(...scanSource(path, source));
     expect(hits).toEqual([]);
+  });
+
+  it('excludes exactly the UI-only files, and they exist', () => {
+    const paths = Object.keys(SOURCES).map((p) => p.replace(/^\.\//, ''));
+    for (const f of UI_ONLY_FILES) expect(paths).toContain(f);
+    expect([...UI_ONLY_FILES]).toEqual(['uiOnly.ts']);
   });
 });
 

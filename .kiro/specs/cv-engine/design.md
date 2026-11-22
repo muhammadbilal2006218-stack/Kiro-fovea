@@ -22,7 +22,7 @@ Status: DRAFT, contract not frozen. Implements `requirements.md`. The contract t
                      onObservation / onEvent / getSummary
 ```
 
-Milestone 1 (done): contract types, `CvPipeline` and its adapters, and `createMockEngine()`. Milestone 2: `createEngine()` wires the real pipeline into the same `CvPipeline`. Mock and real engine therefore share one adapter path.
+Milestone 1 (done): contract types, `CvPipeline` and its adapters, and `createMockEngine()`. Milestone 2 (done): `createEngine()` (`src/cv/engine.ts`, production wiring in `src/cv/defaults.ts`) feeds the real pipeline into the same `CvPipeline`. Mock and real engine share one adapter path. Every external dependency (clock, `loadLandmarker`, `startFrameLoop`, `Tracker`, `Engine`, `watchStreamEnd`) is injected through `EngineDeps`, so tests need no camera or model.
 
 ## 2. Mapping from existing types
 
@@ -52,7 +52,7 @@ Milestone 1 (done): contract types, `CvPipeline` and its adapters, and `createMo
 - **Texts.** Explanation and limitations are fixed per type in `adapt/text.ts`, and each states that the result is an observation for a human reviewer. The claims test scans them.
 - **Names.** The fusion engine's internal alert names appear only in `adapt/alertMap.ts`. Everything exposed is neutral.
 
-## 4. Lifecycle (to be implemented in M2)
+## 4. Lifecycle (implemented in M2)
 
 States: `idle`, `starting`, `running`, `paused`, `stopped`.
 
@@ -61,6 +61,8 @@ States: `idle`, `starting`, `running`, `paused`, `stopped`.
 | `createEngine()` | Cheap, synchronous. No camera, no model. |
 | subscribe | Any state. Survives `stop()` and `start()`. |
 | `start(video, config?)` | From `idle`/`stopped`: new session (new `Tracker`, `Engine`, `CvPipeline`, so the 10 s baseline runs again, as `App.tsx` does today). From `paused`: same as `resume()`. In `starting`/`running`: rejects `invalid_state`. Waits up to `videoReadyTimeoutMs` for frames, else rejects `source_not_ready`. Model failure rejects `model_load_failed`. |
+| Source switch | To change camera, source or `numFaces`, call `stop()` then `start(newVideo, { numFaces })`. That is a new session: the model reloads and the 10 s baseline runs again, matching `App.tsx`, which recalibrates on every source start. `start(newVideo)` while paused instead resumes the same session (used after device loss). |
+| `numFaces` | Default 2. The frontend should pass it explicitly, as `App.tsx` does today: 1 for webcam, 4 for screen share. With 1, `multiple_faces` can never fire. The facade does not pick a value from the source kind. |
 | `stop()` | Idempotent. Ends ongoing events, stops the loop, closes the landmarker. Does not stop the frontend's stream. `stop()` during `starting` rejects the pending `start()` with `start_aborted`. |
 | `pause()` / `resume()` | Pause stops the loop and ends ongoing events. Resume resets the fusion engine, clears the sample buffer, and restarts the loop. The baseline is kept. |
 | `getSummary()` | Any state. After `stop()` it keeps the last session until the next `start()`. |
@@ -75,6 +77,7 @@ React usage (StrictMode safe): create the engine once, subscribe in an effect, c
 | No face | Observation continues. `faceDetected` false, gaze `unknown` with null x/y/openness, no blink, `headPose.available` false. After the tracker's 2 s limit, `face_not_detected` starts. |
 | Face visible but not the locked one | `faceCount` > 0 with `faceDetected` false. |
 | Calibrating | Direction `unknown`, blink rate null, `calibration.progress` 0..1. No gated events (the fusion engine reports none). |
+| Capture failure (the frontend's `startWebcam`/`startScreenShare`) | Not an engine error. `mapCaptureError(e)` maps the existing `CaptureError` codes to `permission_denied`, `no_camera`, `device_lost` or `unsupported_browser`, so the UI can show both kinds of failure the same way. |
 | Stream ends unexpectedly | Session pauses, ongoing events end, `onError(device_lost)` once. No observations while paused, no `face_not_detected`. The frontend calls `start(newVideo)` to resume, or `stop()`. |
 | Video not ready | `start()` rejects `source_not_ready` after `videoReadyTimeoutMs`. A stall after start is just a gap with no frames. |
 | Frame exception | The frame loop already catches and logs it. After repeated failures the engine pauses and reports `processing_failed`. |
@@ -107,13 +110,16 @@ React usage (StrictMode safe): create the engine once, subscribe in an effect, c
 | `start(source: video or stream)` | `start(video)` | the frontend owns the stream |
 | error codes `permission_denied`, `no_camera` | removed | capture stays in `capture/sources.ts` |
 | new | `simulated`, `clockMs`, `delegate`, `pause()`, `resume()`, speech pass-through, `force()` | integration needs |
+| new (M2) | `CvErrorCode`: `permission_denied`, `no_camera` | capture failures mapped by `mapCaptureError()` |
+| new (M2) | `createEngine(): CvUiEngine`, `mapCaptureError()` | real engine and capture error mapping |
+| new (M2), UI-only | `onFrame(cb)` with `UiFrame { track, engine, alert }` | raw data for overlay, iris scope, EKG and evidence photos. Not on `FoveaEngine`, not versioned with the contract |
 
 ## 8. For the frontend developer
 
 Review `src/cv/types/index.ts` and sections 3 to 7 here. Questions:
-1. Is `start(video)` right, with the facade running the frame loop and model that `App.tsx` runs today?
-2. The facade does not expose landmarks, the `TrackOutput` or the raw `AlertEvent`. `App.tsx` uses them for the overlay and the evidence photos. Should the facade add a second, UI-only subscription for them (for example `onFrame`), or should `App.tsx` keep its own handles?
-3. Is `limitations` displayed beside every event?
+1. Decided: the facade owns the frame loop and model. `App.tsx` passes its `HTMLVideoElement` to `start(video)`. The facade never stops the caller's `MediaStream` tracks.
+2. Decided: UI-only `onFrame` delivers `{ track: TrackOutput, engine: EngineState, alert: AlertEvent | null }` per frame (`src/cv/uiOnly.ts`). It is raw internal data with the fusion engine's own names. It must not be shown as a finding. Findings and their text come from `onEvent`. Subscribers run in a microtask, slightly after the frame.
+3. Decided: the facade supplies `limitations` on every event, and the frontend displays it.
 4. Can the internal alert names (`AI_DETECTED`, `FALSE`) and the UI labels built on them be renamed? They conflict with the project's own rule against verdict labels. The facade hides them. The rename is your decision.
 5. Proposed addition to `.kiro/steering/structure.md` (not made by me): `src/cv/ facade over capture, tracking, fusion; the only thing ui imports for CV data`, and the rule `ui -> cv -> fusion/tracking/capture -> detectors`.
 
@@ -122,25 +128,29 @@ Review `src/cv/types/index.ts` and sections 3 to 7 here. Questions:
 - Adapters: unit tests with synthetic `TrackOutput` and `EngineState` (`src/cv/adapt/*.test.ts`).
 - Mock engine: full scenario with a fake clock, lifecycle, subscriptions, pause handling, speech pass-through (`mock.test.ts`).
 - Claims test (`claims.test.ts`): parses `src/cv` sources with the TypeScript compiler and checks string literals, template literals and identifiers for verdict language, and checks every emitted event string. Comments are ignored. The fusion engine's internal alert names are permitted in `adapt/alertMap.ts` only.
-- M2: injected fakes for `loadLandmarker`, `startFrameLoop` and the clock.
-- M3: standalone harness on the real camera for FPS, latency, lifecycle and accuracy checks.
+- M2: `engine.test.ts` (38 tests) with injected fakes for the clock, `loadLandmarker`, `startFrameLoop`, `Tracker`, `Engine` and a `MediaStream` whose tracks count `stop()` calls. `debug/debug.test.ts` (7 tests): statistics, and the probes pass frame-loop options through unchanged.
+- M3: standalone harness on the real camera for FPS, latency, lifecycle and accuracy checks (section 12).
 
-## 10. Hook proposal (not created)
+## 10. Hook H.1 (created)
 
-`.kiro/hooks/cv-claims-check.kiro.hook`:
+`.kiro/hooks/cv-claims-check.json`, in the IDE hook format (created from the approved spec):
 
 ```json
 {
-  "enabled": true,
-  "name": "CV claims check on save",
-  "description": "When a file in src/cv is saved, run the claims test that scans CV strings, identifiers and emitted event text for verdict language.",
-  "version": "1",
-  "when": { "type": "fileEdited", "patterns": ["src/cv/**/*.ts"] },
-  "then": { "type": "runCommand", "command": "npx vitest --run src/cv/claims.test.ts" }
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "CV claims check on save",
+      "trigger": "PostFileSave",
+      "matcher": "src/cv/.*[^/]*\\.ts$",
+      "action": { "type": "command", "command": "npx vitest --run src/cv/claims.test.ts" },
+      "enabled": true
+    }
+  ]
 }
 ```
 
-It follows the format of the existing hooks, is read-only, and only triggers on `src/cv/`. The existing hooks (`detector-tests`, `no-network-guard`, `ui-style-check`) are unchanged.
+It is read-only and only triggers on `.ts` files under `src/cv/`. The legacy `cv-claims-check.kiro.hook` was deleted so the check runs once per save. The existing hooks (`detector-tests`, `no-network-guard`, `ui-style-check`) are unchanged.
 
 ## 11. Risks
 
@@ -148,3 +158,22 @@ It follows the format of the existing hooks, is read-only, and only triggers on 
 2. The existing blink and gaze logic has its own limits (frame rate, glasses, lighting). M3 measures them. Fixes are proposed to the owner, not patched here.
 3. The facade depends on `App.tsx` conventions (reset on source start, reset on resume). If those change, the facade follows.
 4. Misuse of events as verdicts. Mitigation: neutral names, fixed limitations text, the claims test, and the request to display limitations.
+
+## 12. Debug harness (M3 tool)
+
+Standalone page under `src/cv/debug/`, never part of the app. Run from the repo root with `npx vite --config src/cv/debug/vite.config.ts`, then open http://localhost:5174 in Chrome or Edge. Its own Vite config serves the existing `public/models` and skips the app's PostCSS/Tailwind. The app's `vite.config.ts` and `index.html` are untouched.
+
+| File | Role |
+|---|---|
+| `index.html`, `harness.ts` | Page. Production facade (`createEngineWith(withProbes(defaultDeps()))`), the app's `startWebcam` (same constraints, video only), `drawOverlay` for landmarks. Colors from `theme/tokens` (debug-only allowed import). |
+| `probe.ts` | Wraps `loadLandmarker` to time each `detectForVideo` call, and `startFrameLoop` to copy `LoopStats`. Options, including the analysis resolution, pass through unchanged. |
+| `measure.ts` | Pure statistics and the markdown table. |
+| `vite.config.ts` | Harness dev server, port 5174. |
+
+Readouts: delegate, numFaces of the loaded model, processing FPS, governor target (30 or 15), loop latency (the frame loop's mean over 30 frames: draw, detect, tracker, fusion, adapters; subscribers excluded), `detectForVideo` mean/p95 over the last 60 frames, start time including model load, camera resolution, state, status and calibration, faces in frame, gaze direction, blink rate, and neutral events with limitations text.
+
+"Measure 30 s" records one window: processed FPS, loop latency, detect mean/p50/p95, share of time at 15 FPS, start time, whether the window was fully after calibration, and the maximum number of faces seen. "Copy results" produces a markdown table for `docs/cv-validation.md`. Changing numFaces stops and restarts the engine (model reload, recalibration).
+
+Not changed by the harness: camera constraints (1280x720 ideal, from `startWebcam`), analysis frame size (640 px longest side, frame-loop default), any threshold or config value. The harness owns its camera stream and stops it on page hide. The facade does not.
+
+Limits: the delegate is whatever `loadLandmarker` picks (GPU unless it fails to start). Forcing CPU needs the change in `proposal-delegate-override.md`.

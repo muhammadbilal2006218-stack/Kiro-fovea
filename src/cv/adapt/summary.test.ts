@@ -56,8 +56,8 @@ describe('SummaryAggregator', () => {
     expect(s.usableGazeMs).toBeGreaterThanOrEqual(SUMMARY_LIMITS.minUsableGazeMs);
     const d = s.gazeDistribution!;
     expect(Object.values(d).reduce((x, y) => x + y, 0)).toBeCloseTo(1, 6);
-    expect(d.center).toBeGreaterThan(d.right);
-    expect(d.right).toBeGreaterThan(0);
+    expect(d.center).toBeGreaterThan(d.left);
+    expect(d.left).toBeGreaterThan(0);
   });
 
   it('does not report a distribution below the minimum usable gaze time', () => {

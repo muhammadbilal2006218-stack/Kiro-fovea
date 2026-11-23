@@ -12,7 +12,8 @@ const finite = (n: number): n is number => Number.isFinite(n);
  * Direction label for the current gaze sample.
  * Uses the existing off-screen limits (relative to the subject's baseline) from detectors/dwell.
  * "unknown" without a sample, without a baseline, or with non-finite angles.
- * Left and right are as seen in the camera image.
+ * Left and right are the subject's own. Tracker angles are in camera-image space (ah > 0 = image-right),
+ * and an unmirrored camera shows the subject's right on the image's left, so the sign is inverted here.
  */
 export function gazeDirection(s: GazeSample | null, baseline: Baseline | null): GazeDirection {
   if (!s || !baseline || !finite(s.ah) || !finite(s.av)) return 'unknown';
@@ -21,7 +22,7 @@ export function gazeDirection(s: GazeSample | null, baseline: Baseline | null): 
   if (!offH && !offV) return 'center';
   const horizontal =
     offH && (!offV || Math.abs(s.ah) / DEFAULT_OFFSCREEN.minH >= Math.abs(s.av) / DEFAULT_OFFSCREEN.minV);
-  if (horizontal) return s.ah > 0 ? 'right' : 'left';
+  if (horizontal) return s.ah > 0 ? 'left' : 'right';
   return s.av > 0 ? 'down' : 'up';
 }
 
@@ -35,6 +36,9 @@ export interface ObservationContext {
 }
 
 const numOrNull = (n: number | undefined): number | null => (n !== undefined && finite(n) ? n : null);
+
+/** Horizontal angle in the subject's view. 0 - ah keeps 0 as +0. */
+const subjectX = (ah: number | undefined): number | null => (ah !== undefined && finite(ah) ? 0 - ah : null);
 
 /** Maps one TrackOutput to a FrameObservation. Pure. */
 export function toObservation(track: TrackOutput, ctx: ObservationContext): FrameObservation {
@@ -51,7 +55,7 @@ export function toObservation(track: TrackOutput, ctx: ObservationContext): Fram
     faceCount: track.faceBoxes.length,
     gaze: {
       direction: gazeDirection(s, track.baseline),
-      x: numOrNull(s?.ah),
+      x: subjectX(s?.ah),
       y: numOrNull(s?.av),
       openness: numOrNull(s?.openness),
     },

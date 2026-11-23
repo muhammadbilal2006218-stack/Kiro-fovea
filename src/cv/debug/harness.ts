@@ -8,6 +8,7 @@ import { defaultDeps } from '../defaults';
 import { createEngineWith } from '../engine';
 import { isCvError, mapCaptureError } from '../errors';
 import type { CvError, CvEvent, FrameObservation } from '../types';
+import { CalibrationMonitor, statusText } from './calibration';
 import { Recorder, Rolling, toMarkdown, type MeasureResult } from './measure';
 import { withProbes } from './probe';
 
@@ -37,6 +38,8 @@ const ui = {
   res: $('res'),
   state: $('state'),
   status: $('status'),
+  calib: $('calib'),
+  signTest: $('signTest'),
   faceCount: $('faceCount'),
   gaze: $('gaze'),
   blink: $('blink'),
@@ -56,6 +59,9 @@ root.setProperty('--err', colors.crimson);
 ui.machine.value = DEFAULT_MACHINE;
 
 const detectWindow = new Rolling(60);
+const calibration = new CalibrationMonitor();
+/** Subject-view x of the latest observation. onFrame runs after onObservation for the same frame. */
+let lastX: number | null = null;
 let recorder: Recorder | null = null;
 let measureTimer: ReturnType<typeof setTimeout> | null = null;
 const results: MeasureResult[] = [];
@@ -145,9 +151,11 @@ engine.onObservation((o: FrameObservation) => {
   delegate = o.delegate;
   ui.delegate.textContent = o.delegate ?? 'n/a';
   ui.delegate.className = o.delegate === 'CPU' ? 'warn' : '';
-  ui.status.textContent = o.calibration.complete
-    ? o.status
-    : `${o.status} (${Math.round(o.calibration.progress * 100)}%)`;
+  ui.status.textContent = statusText(o);
+  const c = calibration.update(o);
+  ui.calib.textContent = c.text;
+  ui.calib.className = c.level === 'warn' ? 'warn' : '';
+  lastX = o.gaze.x;
   ui.faceCount.textContent = String(o.faceCount);
   ui.gaze.textContent =
     o.gaze.x === null ? o.gaze.direction : `${o.gaze.direction} (x ${o.gaze.x.toFixed(1)}, y ${o.gaze.y?.toFixed(1)} deg)`;
@@ -157,6 +165,12 @@ engine.onObservation((o: FrameObservation) => {
   recorder?.addFrame(o.calibration.complete, o.faceCount);
 });
 engine.onFrame((f) => {
+  // Raw sign test: tracker ah (camera-image convention) next to the facade's subject-view x.
+  const rawAh = f.track.sample && Number.isFinite(f.track.sample.ah) ? f.track.sample.ah : null;
+  ui.signTest.textContent =
+    rawAh === null || lastX === null
+      ? 'n/a (no face)'
+      : `ah ${rawAh.toFixed(1)} | x ${lastX.toFixed(1)}  (look to YOUR right: x should go positive; on an unmirrored camera ah goes negative)`;
   const c = ui.overlay;
   const v = ui.video;
   if (c.width !== v.videoWidth) c.width = v.videoWidth;
@@ -196,6 +210,7 @@ async function start(): Promise<void> {
   if (!wasPaused) {
     startMs = performance.now() - t0;
     detectWindow.clear();
+    calibration.reset();
     events.clear();
     renderEvents();
   }

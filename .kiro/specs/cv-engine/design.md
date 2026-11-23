@@ -31,8 +31,8 @@ Milestone 1 (done): contract types, `CvPipeline` and its adapters, and `createMo
 | `status`, `calibration` | `TrackOutput.status`, `.calibration`, `.baseline !== null` |
 | `faceDetected` | `TrackOutput.sample !== null` |
 | `faceCount` | `TrackOutput.faceBoxes.length` |
-| `gaze.x`, `gaze.y` | `GazeSample.ah`, `.av` (degrees; x > 0 right in the image, y > 0 down) |
-| `gaze.direction` | derived with `isOffScreen` and the subject's baseline. `unknown` without baseline or sample |
+| `gaze.x`, `gaze.y` | `x = -GazeSample.ah`, `y = GazeSample.av` (degrees). x > 0 is the subject's own right (image-left in an unmirrored camera). y > 0 is down. The tracker's `ah` stays in camera-image convention (ah > 0 = image-right) |
+| `gaze.direction` | derived with `isOffScreen` and the subject's baseline, in the subject's view (`ah > 0` gives `left`). `unknown` without baseline or sample |
 | `gaze.openness` | `GazeSample.openness` |
 | `blink.detected` | `GazeSample.blink` |
 | `blink.ratePerMinute` | `telemetry.blinkRatePerMin`, null while calibrating |

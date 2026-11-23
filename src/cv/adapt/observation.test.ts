@@ -19,13 +19,13 @@ describe('gazeDirection', () => {
     expect(gazeDirection(sample(0, 5, -4), b)).toBe('center');
   });
   it('labels horizontal and vertical excursions as seen in the image', () => {
-    expect(gazeDirection(sample(0, 20, 0), b)).toBe('right');
-    expect(gazeDirection(sample(0, -20, 0), b)).toBe('left');
+    expect(gazeDirection(sample(0, 20, 0), b)).toBe('left'); // image-right = subject's left
+    expect(gazeDirection(sample(0, -20, 0), b)).toBe('right');
     expect(gazeDirection(sample(0, 0, 15), b)).toBe('down');
     expect(gazeDirection(sample(0, 0, -15), b)).toBe('up');
   });
   it('picks the larger excursion when both axes are outside', () => {
-    expect(gazeDirection(sample(0, 20, 13), b)).toBe('right');
+    expect(gazeDirection(sample(0, 20, 13), b)).toBe('left');
     expect(gazeDirection(sample(0, 15, 25), b)).toBe('down');
   });
   it('is unknown without a sample, without a baseline, or with non-finite angles', () => {
@@ -48,7 +48,7 @@ describe('toObservation', () => {
       status: 'tracking',
       faceDetected: true,
       faceCount: 1,
-      gaze: { direction: 'center', x: 3, y: -2, openness: 1 },
+      gaze: { direction: 'center', x: -3, y: -2, openness: 1 },
       blink: { detected: true, ratePerMinute: 16 },
       headPose: { available: true, yaw: 4, pitch: -1 },
       calibration: { progress: 1, complete: true },

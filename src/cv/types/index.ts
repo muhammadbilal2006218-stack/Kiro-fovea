@@ -4,7 +4,7 @@
 // Units and conventions
 // - Time: milliseconds. `clockMs` is performance.now(). `timestampMs` is clockMs minus the session origin.
 // - Gaze x/y are the existing tracker angles in degrees, relative to this subject's own baseline.
-//   x > 0 is right in the camera image, y > 0 is down in the camera image.
+//   x > 0 is the subject's own right (image-left in an unmirrored camera). y > 0 is down.
 // - Unavailable values are null, never NaN.
 import type { Contradiction } from '../../detectors/claims';
 

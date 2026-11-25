@@ -1,0 +1,13 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "detector-tests-on-save",
+      "description": "Run the Vitest suite when a detector, fusion or tracking source file is saved.",
+      "trigger": "PostFileSave",
+      "matcher": "src[\\\\/](detectors|fusion|tracking)[\\\\/].*\\.ts$",
+      "timeout": 120,
+      "action": { "type": "command", "command": "npm test" }
+    }
+  ]
+}

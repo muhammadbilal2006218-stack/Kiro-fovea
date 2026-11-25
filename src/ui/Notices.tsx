@@ -14,14 +14,22 @@ export function CompatNotice({ compat }: { compat: Compat }) {
   );
 }
 
-export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
+interface ErrorStateProps {
+  message: string;
+  onRetry?: () => void;
+  /** Heading. Defaults to the capture fault heading. */
+  title?: string;
+  retryLabel?: string;
+}
+
+export function ErrorState({ message, onRetry, title = 'SIGNAL FAULT', retryLabel = 'Retry' }: ErrorStateProps) {
   return (
     <div role="alert" className="panel border-crimson p-4">
-      <p className="font-display text-2xl text-crimson">SIGNAL FAULT</p>
+      <p className="font-display text-2xl text-crimson">{title}</p>
       <p className="mt-1 text-sm">{message}</p>
       {onRetry && (
         <button className="btn btn-alert mt-3" onClick={onRetry}>
-          Retry
+          {retryLabel}
         </button>
       )}
     </div>

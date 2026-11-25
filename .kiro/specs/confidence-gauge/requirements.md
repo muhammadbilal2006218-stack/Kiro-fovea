@@ -2,10 +2,10 @@
 
 ## Acceptance criteria (EARS)
 
-1. THE fusion module SHALL compute a raw confidence 0-100 as a weighted sum of: reading score, darting score, blink z-score signal, off-camera dwell, contradiction flag, and speech latency.
+1. THE fusion module SHALL compute a raw confidence 0-100 from: reading score, darting score, blink-spike signal, off-camera dwell, contradiction flag, and speech latency, using a weighted noisy-OR: confidence = 100 x (1 - product of (1 - weight x signal)), each weight being a per-signal strength between 0 and 1 (the weights do not sum to 1). Independent signals SHALL reinforce each other, and no single weak signal SHALL be able to reach the Alert band on its own.
 2. THE system SHALL smooth confidence with an exponential filter, alpha 0.2 by default.
 3. THE gauge SHALL show bands: Green 0-39 "Normal", Yellow 40-69 "Suspicious", Red 70-100 "Alert", each with a text label.
-4. WHEN smoothed confidence is above 75 AND at least two independent signal categories (visual+temporal or visual+speech) are active, THE system SHALL raise an alert and request a snapshot.
+4. WHEN smoothed confidence is above 75 AND at least two independent signal categories are active, one of them visual (visual+temporal or visual+speech), AND the relevant detector's hold condition is met (reading score high for 4 s for AI DETECTED; a contradiction or stress cluster plus a visual signal for FALSE), THE system SHALL raise an alert and request a snapshot.
 5. IF the last snapshot was less than 10 seconds ago, THEN THE system SHALL NOT take another.
 6. THE system SHALL NEVER request a snapshot while smoothed confidence is 75 or below.
 7. THE UI SHALL provide a collapsible "Why?" panel listing each signal's live contribution in points, summing to the raw confidence.

@@ -1,0 +1,12 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "no-network-guard-on-save",
+      "description": "Scan src/ for fetch, XMLHttpRequest, WebSocket, sendBeacon or EventSource outside the model loader. The same script runs in the git pre-commit hook.",
+      "trigger": "PostFileSave",
+      "matcher": "src[\\\\/].*\\.tsx?$",
+      "action": { "type": "command", "command": "npm run check:network" }
+    }
+  ]
+}

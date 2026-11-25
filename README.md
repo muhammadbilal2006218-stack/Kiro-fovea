@@ -54,7 +54,7 @@ Keys on the dashboard: **1** and **2** force a manual AI DETECTED or FALSE scena
 
 ## What it does
 
-**Capture.** Webcam via `getUserMedia`, or a window or tab via `getDisplayMedia`. Permission denial, stream end, device switching and missing tab audio each show an in-theme message. Analysis runs on a `requestAnimationFrame` loop at 30 FPS and drops to 15 FPS when frames take too long. In capture mode the largest face is tracked, and you can click a face to lock onto it.
+**Capture.** Webcam via `getUserMedia`, or a window or tab via `getDisplayMedia`. Permission denial, stream end and device switching each show an in-theme message, and so does a shared screen without audio when speech analysis is on. Analysis runs on a `requestAnimationFrame` loop at 30 FPS and drops to 15 FPS when frames take too long. In capture mode the largest face is tracked, and you can click a face to lock onto it.
 
 **Tracking.** MediaPipe FaceLandmarker with iris landmarks, blendshapes and the transformation matrix, using the GPU delegate and falling back to CPU. Per frame it computes eye aspect ratio (blinks), iris position inside the eye, head yaw and pitch, and a combined gaze angle. The first 10 seconds calibrate a personal baseline, and every threshold after that is relative to it.
 
@@ -83,7 +83,7 @@ AI DETECTED needs the combined reading score to stay high for 4 continuous secon
 - one page per event with the annotated photo, exact confidence, time, signals and a plain-English reason,
 - a methodology and limitations page.
 
-It works offline. **Wipe session data** clears memory and IndexedDB, and returns to setup with consent and the speech choice reset.
+It is designed to work offline once the report code has loaded (not yet verified in a browser), which happens in the background as soon as a session begins (see Limitations). **Wipe session data** clears memory and IndexedDB, and returns to setup with consent and the speech choice reset.
 
 **Demo mode and sound.** Demo Mode replays a scripted scenario through the real detectors, fusion and alert gate. Everything it shows is labeled as simulated. Alert sounds come from the Web Audio API with no asset files, a mute button (**M**) and unlock on the first click or key press.
 
@@ -102,8 +102,8 @@ Seven feature specs, each with EARS-style acceptance criteria, a design and a ta
 | `detection-engine` | Defined each signal, the 4 s sustain rule, the FALSE coincidence rule and degraded speech modes. Became `src/detectors` and `src/speech`. |
 | `confidence-gauge` | Defined fusion, smoothing, bands, the strict 75% gate, the 10 s cooldown and the Why? and debug panels. Became `src/fusion` and the gauge UI. |
 | `evidence-capture` | Defined the event record, the 50-image cap (drop the lowest-confidence oldest image) and wipe. Became `src/evidence`. |
-| `pdf-report` | Defined the page list and the empty-session case. It originally specified a Candidate Trust Score, which was later replaced by the session observation summary. The spec files have not been updated to say so yet. Became `src/report`. |
-| `ui-theme` | Defined tokens, CRT effects, the stamp, reduced motion, demo mode and audio. Became `src/ui`, `src/demo` and `src/audio`. Its consent-banner requirement was later superseded by the setup screen, and the spec has not been updated yet. |
+| `pdf-report` | Defined the page list, the session observation summary (counts, time in each band, signals involved, no single score) and the empty-session case. Became `src/report`. It originally specified a Candidate Trust Score, which was replaced, and the spec now says so. |
+| `ui-theme` | Defined tokens, CRT effects, the stamp, reduced motion, the four screens (with consent on the Setup screen), the dashboard, demo mode, audio and accessibility. Became `src/ui`, `src/demo` and `src/audio`. |
 | `frontend-contract` | Lists the data the UI reads from the tracking and fusion code, field by field, and what the UI does to those objects, so the computer vision side can see what it must keep working. |
 
 The criteria map to tests. For example, "no snapshot below 75%" is tested at 74.99 and 75.01 in `src/fusion/fusion.test.ts`, and a four-seed run checks that every alert is above 75% and at least 10 s apart. The demo timing is tested in `src/demo/demo.test.ts`.
@@ -121,12 +121,19 @@ The criteria map to tests. For example, "no snapshot below 75%" is tested at 74.
 
 | Hook | Trigger | Action |
 |---|---|---|
-| `.kiro/hooks/detector-tests.kiro.hook` | Save in `src/detectors`, `src/fusion` or `src/tracking` | `npm test` |
-| `.kiro/hooks/ui-style-check.kiro.hook` | Save in `src/ui`, `src/App.tsx`, CSS, `tailwind.config.ts` or `index.html` | `npm run lint && npm run check:tokens` |
-| `.kiro/hooks/no-network-guard.kiro.hook` | Save any `src/**/*.ts(x)` | `npm run check:network` |
+| `.kiro/hooks/detector-tests.json` (`detector-tests-on-save`) | `PostFileSave` in `src/detectors`, `src/fusion` or `src/tracking` | `npm test` |
+| `.kiro/hooks/ui-style-check.json` (`ui-typecheck-on-save`, `ui-color-tokens-on-save`) | `PostFileSave` in `src/ui`, `src/App.tsx`, `src/theme`, CSS, `tailwind.config.ts` or `index.html` | `npm run lint`, and `npm run check:tokens` as a second hook (two hooks, so no shell-specific `&&`) |
+| `.kiro/hooks/no-network-guard.json` (`no-network-guard-on-save`) | `PostFileSave` of any `src/**/*.ts(x)` | `npm run check:network` |
 | `.githooks/pre-commit` (git) | Commit | Runs both guard scripts |
 
-Kiro hooks have no commit trigger, so the commit-time check is a git hook. Enable it once per clone with `git config core.hooksPath .githooks`. The `.kiro.hook` files were written by hand. If Kiro does not list them in its Agent Hooks panel, recreate them there with the same patterns and commands.
+The hooks use the Kiro v1 hook schema (`.kiro/hooks/<id>.json` with `version`, `trigger`, `matcher` and `action`), as described in the [Kiro hooks docs](https://kiro.dev/docs/hooks/). An earlier version of this repo used the older `.kiro.hook` format (`when` and `then`). The docs call that format legacy, and an independent reference reports legacy files as never executing on current builds, so the hooks were converted and the old files removed.
+
+What is confirmed and what is not:
+
+- **Confirmed:** the files are valid JSON in the documented v1 schema with the required fields, and their `matcher` regexes match both Windows and POSIX paths for the intended files (checked with a one-off script).
+- **Not confirmed:** that Kiro lists and runs them in this workspace. Also unclear is whether `PostFileSave` fires for your own saves in the editor or only for files the agent saves (the docs say "by the agent"). Kiro must be opened on the repo folder (the one with `package.json`) for the hooks to be found and `npm` to run in the right place. See [docs/VERIFICATION.md](docs/VERIFICATION.md), section 10.
+
+Kiro hooks have no commit trigger, so the commit-time check is a git hook. Enable it once per clone with `git config core.hooksPath .githooks`.
 
 ## Project layout
 
@@ -134,7 +141,7 @@ Kiro hooks have no commit trigger, so the commit-time check is a git hook. Enabl
 .kiro/{specs,steering,hooks}
 public/models/        face_landmarker.task and WASM (same origin, no CDN)
 scripts/              check-no-network.mjs, check-tokens.mjs
-docs/                 DEMO_SCRIPT.md, VIDEO_OUTLINE.md
+docs/                 DEMO_SCRIPT.md, VIDEO_OUTLINE.md, VERIFICATION.md
 src/
   capture/            sources, frame loop, FPS governor, face select, compatibility
   tracking/           model loader, features, blink, saccades, baseline, overlay, tracker
@@ -158,7 +165,7 @@ src/
   - **When it is on:** Chrome and Edge send microphone audio to their own speech service for transcription. Fovea does not control that service. This is the one place audio leaves the device, and the app shows a privacy note while it is listening. Pausing the session stops recognition.
   - **Demo mode never uses the microphone**, whatever the checkbox says.
 - **Camera and microphone permission** are requested by the browser. The setup screen shows their state.
-- **Screen capture and audio.** Zoom / Teams capture asks the browser for the shared tab's audio (`getDisplayMedia` with `audio: true`), as the original spec required, but Fovea does not analyze or record it: the video element is muted and the app only checks whether an audio track exists, to show the "NO TAB AUDIO" note. That request is not the microphone and is not controlled by the speech checkbox. If you would rather not request it, it is a one-line change in `src/capture/sources.ts`.
+- **Screen capture and audio.** Zoom / Teams capture asks the browser for video only (`getDisplayMedia` with `audio: false`). The shared tab's audio is requested only when speech analysis is switched on, and even then Fovea does not analyze or record it: the video element is muted and the app only checks whether an audio track exists, to show the "NO TAB AUDIO" note. That request is not the microphone. With speech off, no "NO TAB AUDIO" note is shown, because no audio was requested.
 - **A quiet Network tab is not proof about speech.** After the model loads, Fovea itself should make no requests, and that has not been checked in a real browser yet. With speech on, the audio transfer is made by the browser's speech service and may not appear as ordinary requests in the page's Network tab, so do not use a quiet tab to claim that no audio leaves the device.
 
 ## Accessibility
@@ -197,14 +204,16 @@ Not done: no screen reader pass, no automated audit, the PDF itself is not tagge
 
 ## Acceptance status
 
+The manual steps that would verify each row are in [docs/VERIFICATION.md](docs/VERIFICATION.md). None of them has been run yet.
+
 | Criterion | Status |
 |---|---|
 | Webcam and Zoom/Teams capture work end to end | Implemented. Not tested on real hardware or a real Zoom or Teams window. |
 | Reading a paragraph off a second monitor triggers AI DETECTED in about 10 s | Passes on synthetic gaze data (about 10 s after reading starts). Not tested on a real person. |
 | A scripted contradiction plus gaze darting triggers FALSE | Passes on synthetic data and in Demo Mode. Live, the contradiction part needs speech analysis to be switched on. |
 | No snapshot below 75% smoothed confidence | Enforced in one function and covered by unit and invariant tests. |
-| The PDF contains a timeline, annotated photos with exact %, and plain-English reasons | Verified by tests of the PDF builder in Node. Not yet opened in a browser. The original criterion also listed a trust score. That was deliberately replaced by a session observation summary (counts, time in each band, signals involved), so no single score is shown. |
-| Zero outbound requests after the model loads | Static guard passes. Not checked in the browser Network tab. Speech analysis, if enabled, uses the browser's online speech service. |
+| The PDF contains a timeline, annotated photos with exact %, and plain-English reasons | Verified by tests of the PDF builder in Node. Not yet opened in a browser. Offline generation works once the PDF code has loaded, which the app starts when a session begins (see Limitations). The original criterion also listed a trust score. That was deliberately replaced by a session observation summary (counts, time in each band, signals involved), so no single score is shown. |
+| No network requests after the model files load (speech off) | Holds only with speech analysis off. The static guard passes, but this has not been checked in the browser Network tab. With speech analysis on, the browser's own speech service receives microphone audio. |
 
 ## Limitations
 
@@ -212,12 +221,13 @@ Not done: no screen reader pass, no automated audit, the PDF itself is not tagge
 - All analysis runs on the main thread. There is no worker, and the offscreen frame is a detached canvas, not `OffscreenCanvas`.
 - Contradiction detection is keyword based and can miss context or flag harmless corrections.
 - Speech recognition hears only the microphone. In Zoom/Teams mode the remote speaker is transcribed only if their audio reaches the microphone, for example through speakers.
-- Chrome shares audio only when a tab is shared. Window sharing has no audio, and the app says so.
+- Chrome shares audio only when a tab is shared. Window sharing has no audio, and with speech analysis on the app says so.
 - Pause keeps the camera on. Resuming clears the live engine state and the recent sample buffer, so claim history (for contradictions) and the alert cooldown restart after a pause. Pause is not available in demo mode.
+- **Offline PDF works only if the report code was downloaded first.** The PDF code is a separate file. The app starts downloading it in the background as soon as a session begins (when calibration starts, never on the Landing or Setup screens) and again when the browser comes back online. After that, ending a session needs no network. If a session was started with no network at all and the code never loaded, ending the session shows "REPORT BUILDER NOT LOADED" with a **Try again** button. Nothing is stopped or lost in that case: the live session stays as it was. This has not been tried in a browser. Steps to check it are in docs/VERIFICATION.md, section 5.
 - Tested against Chrome and Edge desktop only. Other browsers get a compatibility notice.
 - The first-load budget (under 3 s) has **not been measured in a browser**. From the production build output:
-  - **First page load:** about 133 kB transferred (JS 80 kB gzipped, CSS 4 kB gzipped, three font files 48 kB). The built `index.html` references only the main script and stylesheet.
-  - **Lazy-loaded, not part of it:** MediaPipe (41 kB gzipped) loads when you press Start, and the PDF code (122 kB gzipped plus its optional chunks) loads at End session.
+  - **First page load:** about 133.5 kB transferred (JS 80.6 kB gzipped, CSS 4.4 kB gzipped, three font files 48 kB). The built `index.html` references only the main script and stylesheet, and the main script reaches the PDF code and MediaPipe only through dynamic imports.
+  - **Lazy-loaded, not part of it:** MediaPipe (41 kB gzipped) loads when you press Start. The PDF code (122 kB gzipped plus its optional chunks) is fetched in the background when calibration starts, so it is ready before you end the session.
   - **Model files:** the face model and WASM are about 15 MB uncompressed (3.7 MB model plus an 11 MB WASM file) and also load at Start. So time to first tracking depends on the connection and on whether the host compresses WASM.
   - **To measure it:** run `npm run build && npm run preview`, then use DevTools Lighthouse or Performance with network throttling.
 - The UI screens have type-check and build coverage only. There are no component or end-to-end tests, and nothing has been run in a real browser.

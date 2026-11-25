@@ -5,10 +5,10 @@
 - React + Vite + TypeScript (strict)
 - Tailwind CSS, all colors as theme tokens
 - `@mediapipe/tasks-vision` FaceLandmarker: iris landmarks 468-477, `outputFaceBlendshapes: true`, `outputFacialTransformationMatrixes: true`, GPU delegate with CPU fallback
-- Web Speech API (`SpeechRecognition` / `webkitSpeechRecognition`)
+- Web Speech API (`SpeechRecognition` / `webkitSpeechRecognition`), opt-in only
 - jsPDF (add html2canvas only if a section cannot be drawn natively)
 - Vitest for unit tests
-- No backend, no API keys, no analytics, no CDN fonts at runtime (self-host fonts)
+- No backend, no API keys, no analytics, no CDN fonts at runtime (fonts are bundled from `@fontsource` packages)
 
 ## Browser targets
 
@@ -16,17 +16,24 @@ Chrome and Edge desktop. Other browsers get a clear compatibility notice.
 
 ## Network policy
 
-After the model file loads there must be zero outbound requests. Model and WASM are bundled or served from the same origin. No `fetch`, `XMLHttpRequest`, `WebSocket`, `sendBeacon` or `EventSource` in `src/` except the single allow-listed model loader in `src/tracking/modelLoader.ts`.
+With speech analysis off, no network requests after the model files load. With speech on, the browser's own speech service receives microphone audio.
+
+- This is the target. It is enforced statically by `npm run check:network` (no `fetch`, `XMLHttpRequest`, `WebSocket`, `sendBeacon` or `EventSource` in `src/` except the model loader in `src/tracking/modelLoader.ts`). It has not yet been confirmed in a browser Network tab (see docs/VERIFICATION.md).
+- Model and WASM are served from the same origin (`public/models`). MediaPipe fetches them itself.
+- Two more things load on demand from the same origin: the MediaPipe bundle when a source starts, and the PDF code. The PDF code is preloaded in the background as soon as a session begins (when calibration starts, never on the Landing or Setup screens) and again when the browser comes back online, so ending a session does not need the network. These are static files, not data leaving the device. If the PDF code never loaded, ending the session shows a clear message and leaves the session untouched.
+- The speech request is made by the browser, not by Fovea's code, so it may not appear as an ordinary request in the page's Network tab. A quiet Network tab is not proof that no audio leaves the device when speech is on.
+- Screen capture requests video only (`getDisplayMedia` with `audio: false`). The shared tab's audio is requested only when speech analysis is on, and Fovea never analyzes or records it.
 
 ## Performance budget
 
-- First meaningful load < 3 s on a laptop; MediaPipe model is lazy-loaded.
+- First meaningful load < 3 s on a laptop; the MediaPipe model and the PDF code are lazy-loaded. This is a target and has not been measured in a browser. The first page load is about 133.5 kB from the build output.
 - Analysis loop: requestAnimationFrame, 30 FPS target, auto-degrade to 15 FPS when frame time exceeds budget (33 ms), recover when stable.
-- Offscreen canvas for frame grabs. Heavy work off the main thread where practical.
-- No memory growth over 30 minutes: ring buffers for samples, max 50 stored evidence frames, evidence images downscaled to max 640 px wide JPEG.
+- Frame grabs use a detached canvas, not `OffscreenCanvas`. All analysis currently runs on the main thread. There is no worker.
+- No memory growth over 30 minutes: ring buffers for samples, max 50 stored evidence frames, evidence images downscaled to max 640 px wide JPEG. This has been designed for but not measured over a 30-minute run.
 
 ## Code conventions
 
 - Detectors in `src/detectors` are pure functions: input samples + config, output scores. No DOM, no time globals; time is passed in.
 - All weights and thresholds live in `src/fusion/config.ts`.
 - Unit tests sit next to detectors as `*.test.ts` using synthetic landmark sequences.
+- UI components import shared types from `src/ui/contract.ts`.

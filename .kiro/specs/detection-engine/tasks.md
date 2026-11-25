@@ -10,3 +10,7 @@
 - [x] 8. AI DETECTED and FALSE gating logic + tests (req 6, 11)
 - [x] 9. Side-by-side contradiction quote UI (req 9)
 - [x] 10. Calibration guard (req 14)
+- [x] 11. Opt-in speech: unticked checkbox on Setup, no recognizer and no microphone request unless ticked, reset on wipe, never used in Demo Mode (req 16)
+- [x] 12. Neutral "SPEECH: OFF" status versus the "NO TRANSCRIPT" fault status, and disabled speech rows in the Why? panel (req 12)
+- [x] 13. Stop speech on pause and restart it on resume (req 17)
+- [ ] 14. Run speech analysis in Chrome and Edge with a real microphone, including permission denial and the auto-restart. Speech has so far been tested only through the pure claim-extraction tests, not the recognizer.

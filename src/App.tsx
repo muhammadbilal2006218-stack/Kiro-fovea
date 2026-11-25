@@ -28,6 +28,7 @@ import { SessionStore } from './evidence/store';
 import type { EvidenceEvent } from './evidence/types';
 import { getConfig } from './fusion/configStore';
 import { Engine, type AlertEvent, type AlertType, type EngineState } from './fusion/engine';
+import { loadReport, preloadReport } from './report/loadReport';
 import { drawTimeline } from './report/timelineChart';
 import { SpeechListener, type SpeechStatus } from './speech/recognizer';
 import { loadLandmarker, type Delegate } from './tracking/modelLoader';
@@ -114,6 +115,7 @@ export default function App() {
   const [report, setReport] = useState<{ blob: Blob; filename: string; caseId: string } | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [confirmWipe, setConfirmWipe] = useState(false);
+  const [reportError, setReportError] = useState<{ title: string; message: string } | null>(null);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const overlayRef = useRef<HTMLCanvasElement>(null);
@@ -237,6 +239,17 @@ export default function App() {
     contentRef.current?.toggleAttribute('inert', previewOpen);
   }, [previewOpen]);
 
+  // Start fetching the report builder as soon as a session begins (calibration or dashboard, never on the Landing
+  // or Setup screens), so ending a session still works if the network drops later. A failed download is ignored
+  // here and tried again when a screen is entered or the connection returns. endSession reports a failure that
+  // is still there when the user ends the session.
+  useEffect(() => {
+    if (screen !== 'calibration' && screen !== 'dashboard') return;
+    preloadReport();
+    window.addEventListener('online', preloadReport);
+    return () => window.removeEventListener('online', preloadReport);
+  }, [screen]);
+
   const stopSpeech = useCallback(() => {
     speechRef.current?.stop();
     speechRef.current = null;
@@ -340,6 +353,7 @@ export default function App() {
       firstRunRef.current = originRef.current === null;
       teardown();
       setError(null);
+      setReportError(null);
       setTrack(null);
       setEngineState(null);
       setKind(source);
@@ -349,7 +363,9 @@ export default function App() {
       setScreen('calibration');
       try {
         const captured =
-          source === 'webcam' ? await startWebcam(camId, speechEnabledRef.current) : await startScreenShare();
+          source === 'webcam'
+            ? await startWebcam(camId, speechEnabledRef.current)
+            : await startScreenShare(speechEnabledRef.current);
         if (runId !== runIdRef.current) {
           stopStream(captured.stream);
           return;
@@ -489,6 +505,7 @@ export default function App() {
   const startDemo = useCallback(async () => {
     stop();
     setError(null);
+    setReportError(null);
     firstRunRef.current = true;
     setKind(null);
     setScreen('calibration');
@@ -570,7 +587,7 @@ export default function App() {
     } else if (speech.status === 'unsupported' || speech.status === 'denied' || speech.status === 'error') {
       store.noteDegraded('No transcript (visual signals only)');
     }
-    if (kind === 'screen' && !hasAudio) store.noteDegraded('Screen capture without shared audio');
+    if (kind === 'screen' && speechEnabled && !hasAudio) store.noteDegraded('Screen capture without shared audio');
   }, [phase, delegate, stats?.targetFps, speech.status, kind, hasAudio, speechEnabled]);
 
   useEffect(
@@ -586,7 +603,21 @@ export default function App() {
   const endSession = useCallback(async () => {
     setBuilding(true);
     setError(null);
+    setReportError(null);
     try {
+      // Get the report builder first. If it cannot be loaded (offline, and it was never preloaded), stop here
+      // before anything is ended, so the session and its data are untouched and the user can reconnect and retry.
+      let reportModule: Awaited<ReturnType<typeof loadReport>>;
+      try {
+        reportModule = await loadReport();
+      } catch {
+        setReportError({
+          title: 'REPORT BUILDER NOT LOADED',
+          message:
+            'The code that builds the PDF could not be downloaded. It is fetched from this site once per visit, and the network is unavailable or the download failed. Nothing is lost: your session data is safe on this device. Reconnect, then press Try again.',
+        });
+        return;
+      }
       stopDemoLoop();
       stop();
       await new Promise((r) => setTimeout(r, 400)); // let an in-flight evidence capture finish
@@ -604,7 +635,7 @@ export default function App() {
       const images: Record<string, string> = {};
       for (const e of events) if (e.image) images[e.id] = await blobToDataUrl(e.image);
 
-      const { buildReport, newCaseId } = await import('./report/buildReport');
+      const { buildReport, newCaseId } = reportModule;
       const caseId = report?.caseId ?? newCaseId();
       const cfg = getConfig();
       const built = buildReport(
@@ -631,7 +662,11 @@ export default function App() {
       setSession('ended');
       setScreen('dashboard');
     } catch {
-      setError('REPORT FAILED. Session data is still stored. Retry End Session.');
+      setReportError({
+        title: 'REPORT FAILED',
+        message:
+          'The report could not be built. Your session data is still stored on this device. Press Try again. If it keeps failing, wipe the session and start a new one.',
+      });
     } finally {
       setBuilding(false);
     }
@@ -659,6 +694,7 @@ export default function App() {
       setSession('none');
       setConfirmWipe(false);
       setError(null);
+      setReportError(null);
       setSpeech({ status: 'idle' });
       if (resetChoices) {
         setSpeechEnabled(false);
@@ -995,6 +1031,14 @@ export default function App() {
 
           <CompatNotice compat={compat} />
           {error && <ErrorState message={error} onRetry={kind && session !== 'ended' ? () => start(kind, deviceId || undefined) : undefined} />}
+          {reportError && (
+            <ErrorState
+              title={reportError.title}
+              message={reportError.message}
+              retryLabel="Try again"
+              onRetry={() => void endSession()}
+            />
+          )}
           {demoOn && (
             <InfoNote>
               DEMO MODE: scripted simulation, not a real person. No camera or microphone is used. {demoPhase}{' '}
@@ -1017,7 +1061,7 @@ export default function App() {
           {session === 'ended' && report && (
             <InfoNote>SESSION ENDED. Download the report, then wipe session data to start a new session.</InfoNote>
           )}
-          {running && kind === 'screen' && !hasAudio && (
+          {running && kind === 'screen' && speechEnabled && !hasAudio && (
             <InfoNote>NO TAB AUDIO: share a browser tab to include audio. Continuing with video only.</InfoNote>
           )}
           {running && !paused && kind === 'screen' && (

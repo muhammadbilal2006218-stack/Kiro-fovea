@@ -72,12 +72,16 @@ export async function startWebcam(deviceId?: string, withAudio = false): Promise
   }
 }
 
-export async function startScreenShare(): Promise<CaptureSession> {
+/**
+ * Ask the user to share a window or tab. The shared audio is requested only when `withAudio` is true (speech
+ * analysis is on). Fovea never analyzes or records it, so it is not requested otherwise.
+ */
+export async function startScreenShare(withAudio = false): Promise<CaptureSession> {
   if (!navigator.mediaDevices?.getDisplayMedia) {
     throw new CaptureError('unsupported', 'SCREEN CAPTURE NOT AVAILABLE in this browser.');
   }
   try {
-    const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+    const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: withAudio });
     // Chrome only provides audio when a tab is shared. Absence is handled by the caller.
     return { stream, kind: 'screen', hasAudio: stream.getAudioTracks().length > 0 };
   } catch (e) {

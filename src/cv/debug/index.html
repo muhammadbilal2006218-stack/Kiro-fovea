@@ -19,6 +19,8 @@
       th { font-weight: normal; opacity: 0.8; }
       .big { font-size: 20px; }
       .warn { color: var(--warn); }
+      .hot { color: var(--warn); font-weight: bold; }
+      h2 { font-size: 14px; margin: 16px 0 4px; }
       .err { color: var(--err); }
       #events li { margin-bottom: 6px; }
       #events small { display: block; opacity: 0.8; }
@@ -66,6 +68,22 @@
           <tr><th>Raw sign test: tracker ah (image convention, &gt;0 = image-right) | subject-view x (&gt;0 = subject's right)</th><td id="signTest">n/a</td></tr>
           <tr><th>Blink rate / min</th><td id="blink">n/a</td></tr>
         </table>
+        <h2>Signals (engine, live)</h2>
+        <p>From onFrame (UI-only raw data). Values above 0.5 on the 0-1 scale are amber and marked with a triangle. "Reading cycles" is recomputed here with the existing reading detector on the same samples, because EngineState exposes only rhythm (cycles divided by the full-score count, capped at 1).</p>
+        <table aria-label="Signals"><tbody id="signalsBody"></tbody></table>
+        <h2>Alert gate state (engine outputs only)</h2>
+        <p>The gate decision is made in src/fusion/alertGate.ts. This table shows what the engine reports. It does not evaluate the gate.</p>
+        <table aria-label="Alert gate state"><tbody id="gateBody"></tbody></table>
+        <h2>Record raw</h2>
+        <p>Saves one row per frame (time, gaze angles, blink, openness, confidence, every signal value, reading cycles) to a JSON file. Best after calibration reaches 100%.</p>
+        <p>
+          <label>Label
+            <input id="recLabel" list="recLabels" value="normal" size="14" />
+            <datalist id="recLabels"><option value="normal"></option><option value="reading"></option><option value="offscreen"></option></datalist>
+          </label>
+          <button id="recStart" disabled>Record 60 s raw</button>
+          <span id="recMsg" role="status"></span>
+        </p>
         <h2>Events (neutral, from onEvent)</h2>
         <ul id="events"></ul>
         <h2>Measurements</h2>

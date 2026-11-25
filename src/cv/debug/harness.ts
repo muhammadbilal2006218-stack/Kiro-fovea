@@ -2,7 +2,9 @@
 // It uses the production facade and pipeline. Measurement taps only observe timings (see probe.ts).
 // No resolution, threshold or config value is changed here.
 import { startWebcam, stopStream, type CaptureSession } from '../../capture/sources';
+import type { GazeSample } from '../../detectors/types';
 import { colors } from '../../theme/tokens';
+import { TRACKING_CONFIG } from '../../tracking/config';
 import { drawOverlay } from '../../tracking/overlay';
 import { defaultDeps } from '../defaults';
 import { createEngineWith } from '../engine';
@@ -11,8 +13,12 @@ import type { CvError, CvEvent, FrameObservation } from '../types';
 import { CalibrationMonitor, statusText } from './calibration';
 import { Recorder, Rolling, toMarkdown, type MeasureResult } from './measure';
 import { withProbes } from './probe';
+import { RawRecorder, RECORD_MS, recordingFileName } from './recorder';
+import { gateRows, GateLog, readingCycles, signalRows, type Row } from './signals';
 
 const MEASURE_MS = 30000;
+/** The signals tables refresh at the engine tick rate, not on every frame. */
+const SIGNALS_REFRESH_MS = 100;
 const DEFAULT_MACHINE =
   'Windows 10 Enterprise 22H2, Intel Core i5-1235U, 8 GB RAM, Intel UHD Graphics (integrated, no dedicated GPU)';
 
@@ -45,6 +51,11 @@ const ui = {
   blink: $('blink'),
   events: $<HTMLUListElement>('events'),
   results: $('results'),
+  signalsBody: $<HTMLTableSectionElement>('signalsBody'),
+  gateBody: $<HTMLTableSectionElement>('gateBody'),
+  recLabel: $<HTMLInputElement>('recLabel'),
+  recStart: $<HTMLButtonElement>('recStart'),
+  recMsg: $('recMsg'),
 };
 
 // Theme tokens as CSS variables, so the page has no raw colors.
@@ -62,9 +73,21 @@ const detectWindow = new Rolling(60);
 const calibration = new CalibrationMonitor();
 /** Subject-view x of the latest observation. onFrame runs after onObservation for the same frame. */
 let lastX: number | null = null;
+/** performance.now() of the latest observation: the exact clock of the frame onFrame is about to handle. */
+let lastClockMs: number | null = null;
 let recorder: Recorder | null = null;
 let measureTimer: ReturnType<typeof setTimeout> | null = null;
 const results: MeasureResult[] = [];
+
+// Signals tables and raw recording.
+const gate = new GateLog();
+/** Own copy of the gaze samples (same samples the tracker keeps), for the reading cycles count. */
+const sampleBuffer: GazeSample[] = [];
+let cyclesValue: number | null = null;
+let cyclesAt = Number.NEGATIVE_INFINITY;
+let lastRenderAt = Number.NEGATIVE_INFINITY;
+let rawRec: RawRecorder | null = null;
+let rawTimer: ReturnType<typeof setTimeout> | null = null;
 
 const engine = createEngineWith(
   withProbes(defaultDeps(), {
@@ -103,8 +126,76 @@ function setButtons(): void {
   ui.pause.textContent = s === 'paused' ? 'Resume' : 'Pause';
   ui.stop.disabled = !live;
   ui.measure.disabled = s !== 'running' || recorder !== null;
+  ui.recStart.disabled = s !== 'running' || rawRec !== null;
   ui.copy.disabled = results.length === 0;
   ui.state.textContent = s;
+}
+
+const saySigRec = (text: string, cls = '') => {
+  ui.recMsg.textContent = text;
+  ui.recMsg.className = cls;
+};
+
+/** Updates a two-column table in place. Rebuilds only if the row count changes. */
+function renderRows(body: HTMLTableSectionElement, rows: Row[]): void {
+  if (body.children.length !== rows.length) {
+    body.replaceChildren(
+      ...rows.map(() => {
+        const tr = document.createElement('tr');
+        tr.append(document.createElement('th'), document.createElement('td'));
+        return tr;
+      }),
+    );
+  }
+  rows.forEach((r, i) => {
+    const cells = body.children[i].children;
+    if (cells[0].textContent !== r.label) cells[0].textContent = r.label;
+    if (cells[1].textContent !== r.text) cells[1].textContent = r.text;
+    cells[1].className = r.hot ? 'hot' : '';
+  });
+}
+
+function downloadJson(name: string, text: string): void {
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+function cancelRawRecording(reason: string): void {
+  if (!rawRec) return;
+  rawRec = null;
+  if (rawTimer) clearTimeout(rawTimer);
+  rawTimer = null;
+  saySigRec(`Recording cancelled (nothing saved): ${reason}.`, 'warn');
+  setButtons();
+}
+
+function finishRawRecording(): void {
+  const r = rawRec;
+  rawRec = null;
+  if (rawTimer) clearTimeout(rawTimer);
+  rawTimer = null;
+  if (!r) return;
+  const at = new Date(); // file name and metadata only. Timing in the file uses performance.now().
+  const file = r.finish(at);
+  if (file.meta.frames === 0) {
+    saySigRec('No frames were recorded, nothing saved.', 'warn');
+  } else {
+    const name = recordingFileName(file.meta.label, at);
+    const text = JSON.stringify(file);
+    downloadJson(name, text);
+    const early = file.meta.calibratedThroughout ? '' : ' Part of it was before calibration finished (signal values are zero then).';
+    saySigRec(
+      `Saved ${name}: ${file.meta.frames} frames, ${file.meta.framesWithFace} with a face, ${(text.length / 1024).toFixed(0)} KB.${early}`,
+      file.meta.calibratedThroughout ? '' : 'warn',
+    );
+  }
+  setButtons();
 }
 
 function cancelMeasure(reason: string): void {
@@ -139,7 +230,15 @@ function renderEvents(): void {
 }
 
 engine.onStateChange(() => {
-  if (engine.state !== 'running') cancelMeasure(`engine is ${engine.state}`);
+  if (engine.state !== 'running') {
+    cancelMeasure(`engine is ${engine.state}`);
+    cancelRawRecording(`engine is ${engine.state}`);
+    // The facade clears its sample buffer on resume. Keep ours in step so old samples never mix in.
+    sampleBuffer.length = 0;
+    cyclesValue = null;
+    cyclesAt = Number.NEGATIVE_INFINITY;
+  }
+  if (engine.state === 'starting') gate.reset();
   setButtons();
 });
 engine.onError((e) => showError(e));
@@ -156,6 +255,7 @@ engine.onObservation((o: FrameObservation) => {
   ui.calib.textContent = c.text;
   ui.calib.className = c.level === 'warn' ? 'warn' : '';
   lastX = o.gaze.x;
+  lastClockMs = o.clockMs;
   ui.faceCount.textContent = String(o.faceCount);
   ui.gaze.textContent =
     o.gaze.x === null ? o.gaze.direction : `${o.gaze.direction} (x ${o.gaze.x.toFixed(1)}, y ${o.gaze.y?.toFixed(1)} deg)`;
@@ -176,6 +276,25 @@ engine.onFrame((f) => {
   if (c.width !== v.videoWidth) c.width = v.videoWidth;
   if (c.height !== v.videoHeight) c.height = v.videoHeight;
   drawOverlay(c, f.track);
+
+  // Signals, gate state and raw recording. The frame clock comes from the observation of this frame.
+  const now = lastClockMs ?? f.track.sample?.t ?? performance.now();
+  if (f.track.sample) {
+    sampleBuffer.push(f.track.sample);
+    if (sampleBuffer.length > TRACKING_CONFIG.bufferSize) sampleBuffer.shift();
+  }
+  gate.observe(f.alert);
+  // The reading cycles count is recomputed at most every refresh interval, and on every frame while recording.
+  if (rawRec || now - cyclesAt >= SIGNALS_REFRESH_MS) {
+    cyclesAt = now;
+    cyclesValue = readingCycles(sampleBuffer, f.track.baseline, now);
+  }
+  rawRec?.add(f, now, cyclesValue);
+  if (now - lastRenderAt >= SIGNALS_REFRESH_MS) {
+    lastRenderAt = now;
+    renderRows(ui.signalsBody, signalRows(f.engine, cyclesValue));
+    renderRows(ui.gateBody, gateRows(f.engine, gate, now));
+  }
 });
 
 async function ensureCamera(): Promise<void> {
@@ -253,6 +372,16 @@ ui.measure.addEventListener('click', () => {
     setButtons();
   }, MEASURE_MS);
 });
+ui.recStart.addEventListener('click', () => {
+  if (engine.state !== 'running' || rawRec) return;
+  rawRec = new RawRecorder(
+    { label: ui.recLabel.value, numFaces, delegate, machine: ui.machine.value, userAgent: navigator.userAgent },
+    performance.now(),
+  );
+  rawTimer = setTimeout(finishRawRecording, RECORD_MS);
+  saySigRec(`Recording ${RECORD_MS / 1000} s with label "${ui.recLabel.value}"... keep this tab visible.`);
+  setButtons();
+});
 ui.copy.addEventListener('click', () => {
   void navigator.clipboard
     .writeText(toMarkdown(results, ui.machine.value, navigator.userAgent))
@@ -261,6 +390,7 @@ ui.copy.addEventListener('click', () => {
 });
 ui.machine.addEventListener('input', renderResults);
 window.addEventListener('pagehide', () => {
+  cancelRawRecording('page closed');
   engine.stop();
   // The harness owns this stream (the facade never stops it).
   if (session) stopStream(session.stream);

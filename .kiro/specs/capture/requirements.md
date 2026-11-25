@@ -4,7 +4,7 @@ Input sources, frame loop and FPS governor.
 
 ## Acceptance criteria (EARS)
 
-1. WHEN the user selects Local Webcam, THE system SHALL request a video stream with `getUserMedia` and show live video. THE system SHALL request audio only when the user has ticked the speech-analysis checkbox on the Setup screen, and SHALL NOT request the microphone otherwise.
+1. WHEN the user selects Local Webcam, THE system SHALL request a video stream with `getUserMedia` and show live video. THE system SHALL always call `getUserMedia` with `audio: false`: the webcam stream never carries audio. WHEN the user has ticked the speech-analysis checkbox, the browser's `SpeechRecognition` makes its own microphone request, and Fovea SHALL NOT open a second microphone capture. THE system SHALL NOT request the microphone at all when the checkbox is unticked.
 2. WHEN the user selects Zoom/Teams capture, THE system SHALL call `getDisplayMedia` for a window or tab. THE system SHALL request the shared audio (`audio: true`) only when the user has ticked speech analysis, and SHALL otherwise request video only (`audio: false`), because Fovea never analyzes or records shared audio.
 3. IF speech analysis is on AND the captured stream has no audio track, THEN THE system SHALL continue with video only and display "NO TAB AUDIO: share a browser tab to include audio". WHILE speech analysis is off, THE system SHALL NOT show that note, because no audio was requested.
 4. IF permission is denied, THEN THE system SHALL show an in-theme error naming the cause and a retry action.

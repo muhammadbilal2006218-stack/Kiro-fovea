@@ -7,7 +7,7 @@
 - [x] 5. `dwell.ts` and `latency.ts` + tests (req 3, 10)
 - [x] 6. `claims.ts` extraction + contradiction detection + tests (req 9)
 - [x] 7. `speech/recognizer.ts` with auto-restart and fallback state (req 12-13)
-- [x] 8. AI DETECTED and FALSE gating logic + tests (req 6, 11)
+- [x] 8. POSSIBLE AI READING and POSSIBLE INCONSISTENCY gating logic + tests (req 6, 11)
 - [x] 9. Side-by-side contradiction quote UI (req 9)
 - [x] 10. Calibration guard (req 14)
 - [x] 11. Opt-in speech: unticked checkbox on Setup, no recognizer and no microphone request unless ticked, reset on wipe, never used in Demo Mode (req 16)

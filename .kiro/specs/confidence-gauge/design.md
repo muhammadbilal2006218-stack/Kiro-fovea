@@ -2,7 +2,7 @@
 
 ## Modules
 
-- `src/fusion/config.ts`: the single `DEFAULT_CONFIG: FusionConfig`. It holds the per-signal `weights` (strengths between 0 and 1, which do not sum to 1), the `readingWeights` for the four reading sub-signals, `smoothingAlpha` (0.2), `tickMs`, `bands` (yellow 40, red 70), `alert` (threshold 75, minCategories 2, cooldownMs 10000, categoryActive 0.3), the AI DETECTED and FALSE hold settings, and every detector threshold. `configStore.ts` keeps a runtime copy that the debug sliders mutate.
+- `src/fusion/config.ts`: the single `DEFAULT_CONFIG: FusionConfig`. It holds the per-signal `weights` (strengths between 0 and 1, which do not sum to 1), the `readingWeights` for the four reading sub-signals, `smoothingAlpha` (0.2), `tickMs`, `bands` (yellow 40, red 70), `alert` (threshold 75, minCategories 2, cooldownMs 10000, categoryActive 0.3), the POSSIBLE AI READING and POSSIBLE INCONSISTENCY hold settings, and every detector threshold. `configStore.ts` keeps a runtime copy that the debug sliders mutate.
 - `src/fusion/fuse.ts` (pure):
   - `fuse(signals, cfg) -> { raw, reading, contributions }`. Raw confidence is a weighted noisy-OR: `100 x (1 - product of (1 - weight x value))`, so independent signals reinforce each other and one weak signal cannot reach Alert. `contributions` splits `raw` into points per signal and sums back to `raw`.
   - `ema(prev, next, alpha)`, `bandOf(confidence, cfg)`, `activeCategories(signals, cfg)`, and the `CATEGORY_OF` map.

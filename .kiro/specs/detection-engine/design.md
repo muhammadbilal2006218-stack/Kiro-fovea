@@ -25,6 +25,6 @@
 
 ## Decisions
 
-- AI DETECTED gate: `readingScore >= cfg.reading.threshold` for 4 s.
-- FALSE gate: (contradiction OR stress cluster) AND at least one visual signal > cfg.visualMin.
+- POSSIBLE AI READING gate: `readingScore >= cfg.reading.threshold` for 4 s.
+- POSSIBLE INCONSISTENCY gate: (contradiction OR stress cluster) AND at least one visual signal > cfg.visualMin.
 - Stress cluster = at least 2 of {darting, blink spike, latency} above cfg.clusterMin.

@@ -1,11 +1,11 @@
 # Product: Fovea
 
-Fovea is a web app for real-time gaze forensics during live video interviews. Video and eye-tracking analysis run entirely in the browser. It watches eye movement and blinks and, only if the user opts in, speech, and raises two flags:
+Fovea is a web app for real-time gaze observation during live video interviews. Video and eye-tracking analysis run entirely in the browser. It watches eye movement and blinks and, only if the user opts in, speech, and raises two flags:
 
-- **AI DETECTED**: the subject appears to be reading from a hidden script.
-- **FALSE**: a stress or inconsistency cluster coincides with visual signals.
+- **POSSIBLE AI READING**: a gaze pattern that resembles reading text off-screen.
+- **POSSIBLE INCONSISTENCY**: a stress or inconsistency cluster coincides with visual signals.
 
-At session end it produces a forensic PDF dossier. No backend, no uploads, no API keys. Video, photos and reports never leave the device. The one exception is optional speech analysis: when the user switches it on, the browser's own speech service (Chrome or Edge) receives microphone audio for transcription. See the privacy wording in style.md.
+At session end it produces a PDF report. No backend, no uploads, no API keys. Video, photos, eye images, transcript excerpts and reports are stored on this device only and are removed by Wipe session data. The one exception is optional speech analysis: when the user switches it on, the browser's own speech service (Chrome or Edge) may receive microphone audio for transcription. See the privacy wording in style.md.
 
 ## Screens
 

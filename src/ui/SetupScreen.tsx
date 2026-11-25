@@ -1,4 +1,5 @@
 import type { Compat, PermState } from './contract';
+import { PRIVACY_LOCAL, PRIVACY_SPEECH, PRIVACY_STORAGE, SPEECH_LANGUAGE_NOTE } from '../evidence/labels';
 import { CompatNotice, ErrorState } from './Notices';
 
 export type SetupSource = 'webcam' | 'screen' | 'demo';
@@ -76,6 +77,7 @@ export function SetupScreen(p: Props) {
         <p className="text-sm text-ink/80">Choose a source, decide on speech, and confirm consent. Then calibration starts.</p>
       </div>
 
+      {/* The speech message is shown next to the speech checkbox, only once it is ticked. */}
       <CompatNotice compat={p.compat} />
 
       {p.storedSession && (
@@ -174,9 +176,14 @@ export function SetupScreen(p: Props) {
         </label>
         <p className="mt-2 text-xs text-ink/80">
           Off by default. When off, Fovea never touches the microphone and runs on visual signals only. When on, Chrome and
-          Edge send microphone audio to their own speech service for transcription.
+          Edge may send microphone audio to their own speech service for transcription. {SPEECH_LANGUAGE_NOTE}
         </p>
         {demo && <p className="mt-2 text-xs text-ink/80">Not used in demo mode.</p>}
+        {!demo && p.speechEnabled && p.compat.speechProblem && (
+          <p role="status" className="mt-2 text-sm text-amber">
+            {p.compat.speechProblem}
+          </p>
+        )}
         {!demo && p.speechEnabled && (
           <p role="status" className={`mt-2 text-sm ${mic.tone}`}>
             {mic.text}
@@ -187,9 +194,8 @@ export function SetupScreen(p: Props) {
       <fieldset className="panel p-4">
         <legend className="px-1 font-display text-2xl text-phosphor glow">3. CONSENT</legend>
         <p className="text-sm leading-relaxed">
-          Video and eye-tracking analysis run entirely in your browser. Nothing is uploaded. If you enable speech analysis,
-          Chrome/Edge send microphone audio to their own speech service for transcription. Fovea produces probabilistic
-          indicators, not proof, and a human reviewer must make any decision.
+          {PRIVACY_LOCAL} {PRIVACY_SPEECH} {PRIVACY_STORAGE} Fovea produces probabilistic indicators, not proof, and a
+          human reviewer must make any decision.
         </p>
         <label className="mt-3 flex cursor-pointer items-start gap-2 text-sm">
           <input

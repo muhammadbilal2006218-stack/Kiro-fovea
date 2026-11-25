@@ -1,4 +1,5 @@
 import type { Compat } from './contract';
+import { ALERT_LABEL, PRIVACY_LOCAL, PRIVACY_SPEECH, PRIVACY_STORAGE } from '../evidence/labels';
 import { CompatNotice } from './Notices';
 
 interface Props {
@@ -17,7 +18,7 @@ export function LandingScreen({ compat, storedSession, onBegin, onDemo, onReview
         <h1 id="screen-landing" tabIndex={-1} className="font-display text-7xl text-phosphor glow focus:outline-none">
           FOVEA
         </h1>
-        <p className="font-display text-2xl text-ink">REAL-TIME GAZE FORENSICS FOR INTERVIEW INTEGRITY</p>
+        <p className="font-display text-2xl text-ink">REAL-TIME GAZE OBSERVATION FOR INTERVIEWS</p>
       </div>
 
       <CompatNotice compat={compat} />
@@ -42,10 +43,11 @@ export function LandingScreen({ compat, storedSession, onBegin, onDemo, onReview
         </p>
         <ul className="mt-2 list-disc pl-5 text-sm leading-relaxed">
           <li>
-            <strong>AI DETECTED</strong>: gaze behavior consistent with reading from a script.
+            <strong>{ALERT_LABEL.AI_DETECTED}</strong>: a gaze pattern that resembles reading text off-screen.
           </li>
           <li>
-            <strong>FALSE</strong>: stress or inconsistency indicators that coincide with visual signals.
+            <strong>{ALERT_LABEL.FALSE}</strong>: a statement that appears to conflict with an earlier one, or stress
+            indicators, together with unusual gaze signals.
           </li>
         </ul>
         <p className="mt-2 text-sm leading-relaxed">At the end it builds a PDF summary for a human reviewer.</p>
@@ -68,9 +70,7 @@ export function LandingScreen({ compat, storedSession, onBegin, onDemo, onReview
           PRIVACY
         </h2>
         <p className="mt-2 text-sm leading-relaxed">
-          Video and eye-tracking analysis run entirely in your browser. Nothing is uploaded. Speech analysis is optional
-          and off by default. If you enable it, Chrome/Edge send microphone audio to their own speech service for
-          transcription.
+          {PRIVACY_LOCAL} {PRIVACY_SPEECH} {PRIVACY_STORAGE}
         </p>
       </section>
 

@@ -1,3 +1,4 @@
+import { INCONSISTENCY_HEADING } from '../evidence/labels';
 import type { Contradiction, SpeechStatus } from './contract';
 
 interface Props {
@@ -50,7 +51,7 @@ export function TranscriptPanel({ status, detail, lines, interim, contradiction,
       </div>
       {contradiction && (
         <div role="alert" className="mt-3 border border-crimson p-2">
-          <p className="font-display text-xl text-crimson">INCONSISTENCY INDICATOR</p>
+          <p className="font-display text-xl text-crimson">{INCONSISTENCY_HEADING}</p>
           <div className="mt-1 grid grid-cols-2 gap-2 text-sm">
             <blockquote className="border-l-2 border-phosphor-dim pl-2">
               <span className="block text-xs text-ink/80">EARLIER</span>

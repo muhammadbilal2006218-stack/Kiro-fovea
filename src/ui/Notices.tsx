@@ -1,12 +1,17 @@
 import type { Compat } from './contract';
 
-export function CompatNotice({ compat }: { compat: Compat }) {
-  if (compat.ok) return null;
+/**
+ * Lists what this browser cannot do. The speech message is included only when `speechEnabled` is true,
+ * so people who did not ask for speech analysis are not told about it.
+ */
+export function CompatNotice({ compat, speechEnabled = false }: { compat: Compat; speechEnabled?: boolean }) {
+  const problems = speechEnabled && compat.speechProblem ? [...compat.problems, compat.speechProblem] : compat.problems;
+  if (problems.length === 0) return null;
   return (
     <div role="status" className="panel border-amber p-3 text-sm">
       <p className="font-display text-xl text-amber">COMPATIBILITY NOTICE</p>
       <ul className="mt-1 list-disc pl-5">
-        {compat.problems.map((p) => (
+        {problems.map((p) => (
           <li key={p}>{p}</li>
         ))}
       </ul>

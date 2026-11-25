@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { Baseline } from '../detectors/types';
 import { ZERO_SIGNALS } from '../fusion/engine';
 import { emptyContributions } from '../fusion/fuse';
 import { buildReport, DISCLAIMER, type ReportData } from '../report/buildReport';
@@ -97,11 +98,13 @@ describe('PDF report', () => {
 
   it('is a PDF with cover, observation summary, timeline, one page per event, and methodology', async () => {
     const { blob, pages } = buildReport(data, { timelinePng: PIXEL, images: { 'ev-1': PIXEL, 'ev-2': PIXEL } });
-    expect(pages).toBe(3 + events.length + 1);
+    // cover, observation summary, gaze summary, timeline, one page per event, methodology, privacy
+    expect(pages).toBe(4 + events.length + 2);
     const raw = await text(blob);
     expect(raw.startsWith('%PDF')).toBe(true);
     expect(raw).toContain('FOV-20250101-ABC123');
     expect(raw).toContain('SESSION OBSERVATION SUMMARY');
+    expect(raw).toContain('GAZE SUMMARY');
     expect(raw).toContain('TIME IN EACH BAND');
     expect(raw).toContain('SIGNALS INVOLVED');
     expect(raw).toContain('SESSION TIMELINE');
@@ -136,8 +139,8 @@ describe('PDF report', () => {
     const { blob } = buildReport(data, { timelinePng: PIXEL, images: {} });
     const raw = await text(blob);
     expect(raw).toContain('2 flagged moments in this session.');
-    expect(raw).toContain('AI DETECTED: 1');
-    expect(raw).toContain('FALSE: 1');
+    expect(raw).toContain('POSSIBLE AI READING: 1');
+    expect(raw).toContain('POSSIBLE INCONSISTENCY: 1');
     // PDF text strings store parentheses escaped as \( and \).
     expect(raw).toContain('Normal \\(0-39\\)');
     expect(raw).toContain('Alert \\(70-100\\)');
@@ -147,7 +150,205 @@ describe('PDF report', () => {
 
   it('still builds a complete report with no events', async () => {
     const { blob, pages } = buildReport({ ...data, events: [], degraded: [] }, { timelinePng: PIXEL, images: {} });
-    expect(pages).toBe(4);
+    expect(pages).toBe(6);
     expect(await text(blob)).toContain('No events were flagged in this session.');
+  });
+
+  it('says no gaze data was recorded when the gaze log is empty', async () => {
+    const { blob } = buildReport(data, { timelinePng: PIXEL, images: {} });
+    const raw = await text(blob);
+    expect(raw).toContain('GAZE SUMMARY');
+    expect(raw).toContain('No gaze data was recorded in this session.');
+    expect(raw).not.toContain('DIRECTION BREAKDOWN');
+    expect(raw).toContain('Eye close-up not available for this event');
+  });
+});
+
+describe('PDF eye evidence', () => {
+  const baseline: Baseline = {
+    durationMs: 10000,
+    blinkRatePerMin: 15,
+    blinkSdPerMin: 4,
+    earOpen: 0.3,
+    earThreshold: 0.22,
+    gazeSpreadH: 2,
+    gazeSpreadV: 2,
+    eyeContactRatio: 0.95,
+    speechCadenceWpm: null,
+  };
+  const withEye = (e: EvidenceEvent): EvidenceEvent => ({
+    ...e,
+    imageSize: [640, 506],
+    eyeImageSize: [480, 168],
+    gaze: { ah: 22, av: 2, direction: 'away' },
+  });
+  const events = [withEye(sampleEvent('ev-1', 'AI_DETECTED', 42000, 78.4)), withEye(sampleEvent('ev-2', 'FALSE', 71000, 81.9))];
+  // 60 s of gaze at 5 Hz: mostly center, with a stretch directed away.
+  const gaze = Array.from({ length: 300 }, (_, i) => ({
+    tMs: i * 200,
+    ah: i >= 100 && i < 160 ? 22 : 1,
+    av: 0,
+  }));
+  const data: ReportData = {
+    caseId: 'FOV-20250101-ABC123',
+    startedAt: Date.UTC(2025, 0, 1, 12, 0, 0),
+    durationMs: 60000,
+    source: 'Local webcam',
+    events,
+    timeline: Array.from({ length: 61 }, (_, i) => ({ tMs: i * 1000, confidence: 20 })),
+    degraded: [],
+    cfg: { alertThreshold: 75, cooldownMs: 10000, alpha: 0.2, aiSustainMs: 4000 },
+    gaze,
+    baseline,
+  };
+  const frame = (slot: 'BEFORE' | 'DURING' | 'AFTER', offsetMs: number) => ({
+    slot,
+    offsetMs,
+    dataUrl: PIXEL,
+    width: 160,
+    height: 56,
+  });
+  const assets = {
+    timelinePng: PIXEL,
+    images: { 'ev-1': PIXEL, 'ev-2': PIXEL },
+    eyeImages: { 'ev-1': PIXEL, 'ev-2': PIXEL },
+    strips: {
+      'ev-1': [
+        frame('BEFORE', -4000),
+        frame('BEFORE', -2000),
+        frame('DURING', 0),
+        frame('AFTER', 2000),
+        frame('AFTER', 4000),
+      ],
+    },
+  };
+
+  async function text(blob: Blob): Promise<string> {
+    return new TextDecoder('latin1').decode(await blob.arrayBuffer());
+  }
+
+  it('adds the gaze summary page after the observation summary, with direction, away time and eye contact', async () => {
+    const { blob, pages } = buildReport(data, assets);
+    expect(pages).toBe(4 + events.length + 2);
+    const raw = await text(blob);
+    expect(raw.indexOf('SESSION OBSERVATION SUMMARY')).toBeLessThan(raw.indexOf('GAZE SUMMARY'));
+    expect(raw.indexOf('GAZE SUMMARY')).toBeLessThan(raw.indexOf('SESSION TIMELINE'));
+    expect(raw).toContain("Left and right are the subject's own left and right");
+    expect(raw).toContain('DIRECTION BREAKDOWN');
+    expect(raw).toContain('CENTER');
+    expect(raw).toContain('AWAY');
+    // 60 samples of 200 ms directed away is 12 s.
+    expect(raw).toContain('Total time gaze was directed away from the camera');
+    expect(raw).toContain('Eye-contact ratio, this session: 0.80');
+    expect(raw).toContain("this subject's own calibration baseline: 0.95");
+    expect(raw).toContain('GAZE POSITION OVER THE SESSION');
+    expect(raw).toContain("SUBJECT'S LEFT");
+    expect(raw).toContain("SUBJECT'S RIGHT");
+  });
+
+  it('puts a caption with time, confidence, gaze direction and reason beside each close-up', async () => {
+    const { blob } = buildReport(data, assets);
+    const raw = await text(blob);
+    expect(raw.match(/EYE REGION AT THE FLAGGED MOMENT/g)).toHaveLength(2);
+    // Once in the page header and once in the caption.
+    expect(raw.match(/CONFIDENCE 78\.4%/g)!.length).toBeGreaterThanOrEqual(2);
+    expect(raw.match(/CONFIDENCE 81\.9%/g)!.length).toBeGreaterThanOrEqual(2);
+    expect(raw).toContain('GAZE: directed away');
+    expect(raw).toContain('REASON: Gaze moved steadily');
+  });
+
+  it('shows the before / during / after strip under the event when it exists', async () => {
+    const { blob } = buildReport(data, assets);
+    const raw = await text(blob);
+    expect(raw.match(/BEFORE \/ DURING \/ AFTER/g)).toHaveLength(1);
+    expect(raw).toContain('-4.0 s BEFORE');
+    expect(raw).toContain('-2.0 s BEFORE');
+    expect(raw).toContain('DURING');
+    expect(raw).toContain('+2.0 s AFTER');
+    expect(raw).toContain('+4.0 s AFTER');
+  });
+
+  it('keeps the eye-image privacy note and uses only hedged wording', async () => {
+    const { blob } = buildReport(data, assets);
+    const raw = await text(blob);
+    expect(raw).toContain('Eye images stay on this device only and are removed by Wipe session data.');
+    expect(raw).toContain('never replace one');
+    expect(raw).not.toMatch(/trust/i);
+    expect(raw).not.toMatch(/\blied\b|\blying\b|cheated/i);
+  });
+
+  it('builds a close-up page without a strip and without a full photo', async () => {
+    const { blob, pages } = buildReport(data, { timelinePng: PIXEL, images: {}, eyeImages: { 'ev-1': PIXEL } });
+    const raw = await text(blob);
+    expect(pages).toBe(4 + events.length + 2);
+    expect(raw).toContain('EYE REGION AT THE FLAGGED MOMENT');
+    expect(raw).toContain('Annotated photo not available for this event');
+    expect(raw).not.toContain('BEFORE / DURING / AFTER');
+  });
+
+  it('still builds when the event has no gaze sample', async () => {
+    const noGaze = events.map((e) => ({ ...e, gaze: null }));
+    const { blob } = buildReport({ ...data, events: noGaze }, assets);
+    expect(await text(blob)).toContain('GAZE: not recorded for this event');
+  });
+});
+
+describe('PDF wording, cover and privacy', () => {
+  const events = [sampleEvent('ev-1', 'AI_DETECTED', 42000, 78.4), sampleEvent('ev-2', 'FALSE', 71000, 81.9)];
+  const base: ReportData = {
+    caseId: 'FOV-20250101-ABC123',
+    startedAt: Date.UTC(2025, 0, 1, 12, 0, 0),
+    durationMs: 90000,
+    source: 'Local webcam',
+    events,
+    timeline: Array.from({ length: 91 }, (_, i) => ({ tMs: i * 1000, confidence: 20 })),
+    degraded: [],
+    cfg: { alertThreshold: 75, cooldownMs: 10000, alpha: 0.2, aiSustainMs: 4000 },
+  };
+  const text = async (d: ReportData) => {
+    const { blob } = buildReport(d, { timelinePng: PIXEL, images: {} });
+    return new TextDecoder('latin1').decode(await blob.arrayBuffer());
+  };
+
+  it('uses the observation title and never the old forensic or integrity wording', async () => {
+    const raw = await text(base);
+    expect(raw).toContain('GAZE OBSERVATION REPORT');
+    expect(raw).toContain('INTERVIEW OBSERVATION SUMMARY');
+    expect(raw).not.toMatch(/forensic|integrity/i);
+  });
+
+  it('names the flags POSSIBLE AI READING and POSSIBLE INCONSISTENCY everywhere', async () => {
+    const raw = await text(base);
+    expect(raw).toContain('EVENT 1: POSSIBLE AI READING');
+    expect(raw).toContain('EVENT 2: POSSIBLE INCONSISTENCY');
+    expect(raw).not.toContain('AI DETECTED');
+    expect(raw).not.toMatch(/\bFALSE\b/);
+  });
+
+  it('states the speech choice on its own cover line', async () => {
+    expect(await text({ ...base, speech: 'enabled' })).toContain('Speech analysis: enabled');
+    expect(await text({ ...base, speech: 'not-enabled' })).toContain('Speech analysis: not enabled \\(by choice\\)');
+    expect(await text({ ...base, speech: 'demo' })).toContain('Speech analysis: not used \\(demo mode\\)');
+    expect(await text(base)).toContain('Speech analysis: not recorded for this session');
+  });
+
+  it('does not list leaving speech off as a degraded mode, even in a session stored by an older version', async () => {
+    const raw = await text({ ...base, speech: 'not-enabled', degraded: ['Speech analysis off (visual signals only)'] });
+    expect(raw).not.toContain('Speech analysis off');
+    expect(raw).toContain('None recorded');
+    const kept = await text({ ...base, speech: 'enabled', degraded: ['No transcript (visual signals only)'] });
+    expect(kept).toContain('No transcript');
+  });
+
+  it('has a privacy section on the methodology page covering local processing, speech and storage', async () => {
+    const raw = await text(base);
+    expect(raw).toContain('PRIVACY');
+    expect(raw).toContain('run entirely in your browser');
+    expect(raw).toContain('Speech analysis is optional and off by default');
+    expect(raw).toContain('may send microphone audio');
+    expect(raw).toContain('transcript excerpts');
+    expect(raw).toContain('removed by Wipe session data');
+    expect(raw).toContain('never replace one');
+    expect(raw).not.toMatch(/trust/i);
   });
 });

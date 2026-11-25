@@ -4,9 +4,14 @@ export interface Compat {
   getDisplayMedia: boolean;
   speech: boolean;
   webgl: boolean;
-  /** True when everything required for full operation is present. */
+  /** True when everything required for the video features is present. Speech is optional and is reported separately. */
   ok: boolean;
   problems: string[];
+  /**
+   * Set when this browser has no speech recognition. Show it only after the user ticks the speech checkbox,
+   * because someone who never asked for speech analysis has nothing to be told.
+   */
+  speechProblem: string | null;
 }
 
 export function speechRecognitionCtor(): (new () => unknown) | null {
@@ -31,7 +36,6 @@ export function detectCompat(): Compat {
   if (!isChromium) problems.push('Fovea is tested on Chrome and Edge desktop. Other browsers may not work.');
   if (!getUserMedia) problems.push('Camera access is not available in this browser.');
   if (!getDisplayMedia) problems.push('Screen/window capture is not available in this browser.');
-  if (!speech) problems.push('Speech recognition is not available. Analysis will use visual signals only.');
   if (!webgl) problems.push('WebGL is not available. Tracking will run on the CPU and may be slow.');
 
   return {
@@ -42,5 +46,6 @@ export function detectCompat(): Compat {
     webgl,
     ok: problems.length === 0,
     problems,
+    speechProblem: speech ? null : 'Speech recognition is not available in this browser. Analysis will use visual signals only.',
   };
 }

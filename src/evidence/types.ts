@@ -1,5 +1,7 @@
-import type { SignalValues } from '../detectors/types';
+import type { Baseline, SignalValues } from '../detectors/types';
 import type { WeightedId } from '../fusion/fuse';
+import type { GazeDirection } from './gazeLog';
+import type { StripFrame } from './strip';
 
 export interface EvidenceEvent {
   id: string;
@@ -19,6 +21,13 @@ export interface EvidenceEvent {
   /** Annotated JPEG, or null if it was dropped by the cap or could not be captured. */
   image: Blob | null;
   imageSize: [number, number] | null;
+  /** Eye close-up JPEG, or absent/null if there was no usable eye box or it was dropped by the cap. */
+  eyeImage?: Blob | null;
+  eyeImageSize?: [number, number] | null;
+  /** Small before / during / after eye crops, oldest first. Dropped together with the images by the cap. */
+  strip?: StripFrame[] | null;
+  /** Gaze angles at the flagged moment and their direction bin, or null if no sample was available. */
+  gaze?: { ah: number; av: number; direction: GazeDirection } | null;
 }
 
 export interface TimelinePoint {
@@ -32,4 +41,8 @@ export interface SessionMeta {
   source: string;
   durationMs: number;
   degraded: string[];
+  /** The speech choice for this session, for the report cover. Absent on sessions stored by older versions. */
+  speech?: 'enabled' | 'not-enabled' | 'demo';
+  /** The subject's calibration baseline (latest calibration), kept for the gaze summary page. */
+  baseline?: Baseline | null;
 }

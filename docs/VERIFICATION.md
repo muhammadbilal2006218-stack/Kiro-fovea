@@ -58,24 +58,24 @@ Dashboard and alerts
 
 - [ ] Transcript shows "DEMO TRANSCRIPT (SCRIPTED, NO MICROPHONE)" and, at about 12 s, the line "I have 5 years of experience with Python."
 - [ ] The gauge goes yellow (SUSPICIOUS) at about 20 s, then red (ALERT) at about 23 s.
-- [ ] At about 26 s the **AI DETECTED** stamp plays (about 0.6 s of glitch) with an alert sound. The alerts panel reads about "AI DETECTED at 89%. Gaze pattern is consistent with reading from a script." A red mark numbered 1 appears on the event timeline and the list under it shows "1. T+00:26 AI DETECTED" with a confidence near 89%.
+- [ ] At about 26 s the **POSSIBLE AI READING** stamp plays (about 0.6 s of glitch) with an alert sound. The alerts panel reads about "POSSIBLE AI READING at 89%. Gaze pattern resembles line-by-line reading. Indicator for human review." A red mark numbered 1 appears on the event timeline and the list under it shows "1. T+00:26 POSSIBLE AI READING" with a confidence near 89%.
 - [ ] Open **Why?**. The rows add up to the raw confidence. The Contradiction and Latency rows show points and are not marked "disabled" (the demo has a scripted transcript).
 - [ ] The gauge falls back through yellow to green between about 30 s and 36 s.
-- [ ] At about 39 s the transcript shows "I have 8 years of experience with Python." and a red INCONSISTENCY INDICATOR box shows the two quotes side by side.
-- [ ] At about 40 s the **FALSE** stamp plays with sound, at about 82%. Mark 2 appears on the timeline.
-- [ ] Exactly two alerts appear in total (one AI DETECTED, one FALSE).
+- [ ] At about 39 s the transcript shows "I have 8 years of experience with Python." and a red POSSIBLE INCONSISTENCY (FOR HUMAN REVIEW) box shows the two quotes side by side.
+- [ ] At about 40 s the **POSSIBLE INCONSISTENCY** stamp plays with sound, at about 82%. Mark 2 appears on the timeline.
+- [ ] Exactly two alerts appear in total (one POSSIBLE AI READING, one POSSIBLE INCONSISTENCY).
 - [ ] The event timeline and the blink statistics carry a "SIMULATED" label.
 - [ ] **Pause** is disabled, and the text "Pause is not available in demo mode." is visible.
 
 Report (at about 60 s)
 
 - [ ] The report preview opens by itself, with Download PDF and Close buttons.
-- [ ] The PDF has 6 pages: cover, session observation summary, timeline, two event pages, methodology and limitations.
-- [ ] Cover: source "Demo scenario (simulated data)", flagged events 2, and the degraded modes include "Simulated data: no camera or microphone was used".
-- [ ] Page 2 is titled SESSION OBSERVATION SUMMARY and says "2 flagged moments in this session.", "AI DETECTED: 1" and "FALSE: 1". It shows a stacked colored bar and a duration and percentage for each of Normal, Suspicious and Alert (roughly 18 s, 15 s and 17 s, about 50 s observed of a session of about 60 s). It lists the signals involved (for example Reading pattern, Gaze darting and Contradiction), and says it is "not a score, a ranking or a verdict".
+- [ ] The PDF has 8 pages: cover, session observation summary, gaze summary, timeline, two event pages, methodology and limitations, and a privacy page.
+- [ ] Cover: the header says GAZE OBSERVATION REPORT and the title says INTERVIEW OBSERVATION SUMMARY. Source "Demo scenario (simulated data)", flagged events 2, a line "Speech analysis: not used (demo mode)", and the degraded modes include "Simulated data: no camera or microphone was used".
+- [ ] Page 2 is titled SESSION OBSERVATION SUMMARY and says "2 flagged moments in this session.", "POSSIBLE AI READING: 1" and "POSSIBLE INCONSISTENCY: 1". It shows a stacked colored bar and a duration and percentage for each of Normal, Suspicious and Alert (roughly 18 s, 15 s and 17 s, about 50 s observed of a session of about 60 s). It lists the signals involved (for example Reading pattern, Gaze darting and Contradiction), and says it is "not a score, a ranking or a verdict".
 - [ ] Page 3 shows the confidence timeline with marks 1 and 2 and the list of flagged moments.
 - [ ] Each event page shows a photo (the stylized face with red iris rings), the exact confidence to one decimal, the time, the signals and plain-English reasons. Event 2 quotes both conflicting sentences.
-- [ ] The last page has the methodology, limitations and the disclaimer ("not proof of deception or cheating", "never replace one").
+- [ ] The second-to-last page has the methodology, limitations and the disclaimer ("not proof of deception or cheating", "never replace one").
 - [ ] Search the PDF for "trust" (Ctrl+F in the viewer): there are no matches. No page shows a single score, grade or rating for the person.
 - [ ] No text overflows a page edge or runs under another element on any page.
 - [ ] **Download PDF** saves a file named `fovea-FOV-<date>-<code>.pdf` that opens in a separate PDF viewer.
@@ -108,10 +108,10 @@ Record the total transfer for the first page load: ______ kB (the build output s
 
 ## 4. Network tab with speech on (record only)
 
-This step records behavior. It cannot prove that no audio leaves the device: with speech on, the browser's speech service receives microphone audio.
+This step records behavior. It cannot prove that no audio leaves the device: with speech on, the browser's speech service may receive microphone audio.
 
 - [ ] On Setup, tick the speech checkbox. The microphone state line appears.
-- [ ] After you start, the browser asks for the microphone. Allow it. The dashboard chip says SPEECH ON and a privacy note says Chrome/Edge send microphone audio to their own speech service.
+- [ ] After you start, the camera prompt comes first. The microphone prompt comes later, from the browser's speech recognition, because the webcam is requested with video only. Allow it. The dashboard chip says SPEECH ON and a privacy note says Chrome and Edge may send microphone audio to their own speech service.
 - [ ] Say a sentence. The transcript panel shows it.
 - [ ] Write down whether any request to a non-local host appears in the Network tab while you speak: ______. (Do not treat "none" as proof that audio stays on the device.)
 - [ ] Deny the microphone instead. The dashboard shows an amber "NO TRANSCRIPT: VISUAL SIGNALS ONLY" with a reason, and analysis continues.
@@ -159,12 +159,12 @@ Live behavior
 
 - [ ] Telemetry shows FPS near 30, a latency in milliseconds, and the delegate (GPU or CPU). If it falls to 15, a "LOW FRAME RATE" note appears.
 - [ ] Blink statistics update as you blink. Looking well off to the side raises the off-screen dwell time.
-- [ ] Put a paragraph on a second monitor off to one side and read it line by line for about 10 seconds. Record whether AI DETECTED fires and after how long: ______. (The goal was about 10 seconds. The thresholds were tuned on synthetic data, so adjust them with the **D** panel if needed.)
+- [ ] Put a paragraph on a second monitor off to one side and read it line by line for about 10 seconds. Record whether POSSIBLE AI READING fires and after how long: ______. (The goal was about 10 seconds. The thresholds were tuned on synthetic data, so adjust them with the **D** panel if needed.)
 - [ ] **Pause**: the PAUSED overlay appears, the camera light stays on, and the timer keeps running. **Resume**: no calibration screen appears, and the gauge restarts from near zero.
 - [ ] Disable or unplug the camera while running: a "SIGNAL LOST" message appears and **Start** becomes enabled. Press **Start**: calibration runs again.
 - [ ] Switch camera (if you have two) from the source row: calibration runs again, and the session continues.
 - [ ] **End session + report**: the camera light turns off and the PDF opens. The photos are real camera frames with red iris rings.
-- [ ] Optional, needs speech ticked on Setup: say "I have 5 years of experience with Python", wait, then "I have 8 years of experience with Python" while glancing around quickly. Record whether FALSE fires and the two quotes show: ______.
+- [ ] Optional, needs speech ticked on Setup: say "I have 5 years of experience with Python", wait, then "I have 8 years of experience with Python" while glancing around quickly. Record whether POSSIBLE INCONSISTENCY fires and the two quotes show: ______.
 
 ## 7. Zoom / Teams tab share
 
@@ -208,9 +208,9 @@ Use NVDA with Chrome, or Narrator with Edge. Start the screen reader before the 
 - [ ] On the calibration screen the progress ring is announced as "Calibration progress" with a percentage when you navigate to it.
 - [ ] At about 10 s you hear "Calibration complete. Live dashboard."
 - [ ] When the gauge changes band and holds it for about 1.5 seconds you hear "Confidence band: Suspicious." and later "Confidence band: Alert." You do not hear one announcement per tick.
-- [ ] At about 26 s the alert interrupts and reads "AI DETECTED at 89%. Gaze pattern is consistent with reading from a script." (the percentage may differ by a point or two).
-- [ ] At about 39 s the INCONSISTENCY INDICATOR box is announced with both quotes.
-- [ ] At about 40 s you hear "FALSE at 82%. A stress or inconsistency indicator coincided with visual signals."
+- [ ] At about 26 s the alert interrupts and reads "POSSIBLE AI READING at 89%. Gaze pattern resembles line-by-line reading. Indicator for human review." (the percentage may differ by a point or two).
+- [ ] At about 39 s the POSSIBLE INCONSISTENCY (FOR HUMAN REVIEW) box is announced with both quotes.
+- [ ] At about 40 s you hear "POSSIBLE INCONSISTENCY at 82%. A possible inconsistency coincided with unusual gaze signals. Indicator for human review."
 - [ ] The event timeline's list of flagged moments is readable, so the chart is not the only way to get that information.
 - [ ] The gauge reads a value and band (for example "82% ALERT") when you navigate to it.
 - [ ] With a live webcam: pressing Pause announces "Analysis paused. The camera stays on." and Resume announces "Analysis resumed."
@@ -243,7 +243,67 @@ This is not a Kiro hook, but the README relies on it. It ran and passed on the l
 - [ ] Add `fetch('/x')` to a file in `src/`, stage it and try to commit. The commit is blocked with "NETWORK CALL DETECTED". Unstage and revert the change afterwards. Do not push.
 - [ ] Add a raw color such as `'#fff'` to a file in `src/ui`, stage it and try to commit. The commit is blocked with "RAW HEX COLOR FOUND". Revert it.
 
-## 12. Results log
+## 12. Eye evidence in the PDF
+
+The eye close-up, the before / during / after strip, the gaze summary page and the gaze log are covered by unit tests of the pure parts (crop box, gaze bins, cap, PDF text) and nothing else. None of the steps below has been run. Use a real webcam for the first block and Demo Mode for the second, because the demo face is a drawing and says nothing about alignment.
+
+Alignment and gaze direction (real webcam):
+
+- [ ] Run a live session, calibrate, then trigger a flagged moment (read from a second monitor, or press **1** on the dashboard). Open the report. Each flagged event has an eye close-up beside the full photo. The close-up shows both eyes, and the red iris rings sit on the irises, not beside them.
+- [ ] The red gaze arrow points the way you were looking at that moment. Repeat while looking clearly to your left, right, up and down. If the arrow or the caption direction is reversed on any axis, write it in the results log. The sign of the head-pose part of the gaze angles has not been checked on a real face.
+- [ ] The caption says "toward the subject's left" when you look to your own left. The page states that left and right are the subject's own. If the caption names the opposite side, the left/right mapping needs fixing.
+- [ ] Move your face to the edge of the frame and trigger an event. The close-up is still produced or is replaced by "Eye close-up not available for this event". The alert and the full photo are not affected, and nothing throws in the console.
+- [ ] Cover the camera or turn away, then trigger an event with **1**. The event is still stored, with the notice instead of a close-up.
+
+Before / during / after strip:
+
+- [ ] On an event, the strip shows up to five small crops labeled about -4.0 s, -2.0 s, DURING, +2.0 s and +4.0 s. They show the eye region at those moments. Offsets can differ by up to a second, because the labels use the real capture times.
+- [ ] End the session less than 4 seconds after an event. The "after" crops are missing for that event and the page does not break.
+- [ ] Pause during the 4 seconds after an event. The "after" crops that would have been taken while paused are skipped, not filled with a stale frame.
+
+Gaze summary page:
+
+- [ ] The page comes right after the observation summary. Its direction times add up to the observed gaze time, and the six percentages add up to about 100%.
+- [ ] Look away from the screen for a known 10 seconds. The "time directed away from the camera" is close to 10 seconds.
+- [ ] The session eye-contact ratio and the calibration baseline ratio are both shown. The wording says a difference is a description and not a finding.
+- [ ] The scatter plot shows dots around the center, a dashed box for the away limits, and red dots near flagged moments. The subject's right is on the right of the plot.
+- [ ] A session with no face found for its whole length (cover the camera after calibrating) prints "No gaze data was recorded in this session." instead of an empty chart.
+
+Cost, caps and wipe:
+
+- [ ] While running a live session, watch the FPS shown on the dashboard. It does not drop below the usual 30 (or 15 on a slow machine) when a strip crop is taken every 2 seconds. Memory in DevTools stays flat over a few minutes. This was reasoned about and not measured.
+- [ ] Trigger more than 25 events (press **1** each time the 10 s cooldown ends, so about 5 minutes). Close-ups count toward the 50-image cap: the lowest-confidence oldest events lose their photo, close-up and strip together and keep their times, confidences and reasons.
+- [ ] Reload the page after a session. The stored session still builds a report that includes the gaze summary (IndexedDB version 2 keeps the gaze log).
+- [ ] Press **Wipe session data**. In DevTools, Application, IndexedDB, `fovea-session`, the `events`, `timeline`, `gaze` and `meta` stores are empty.
+- [ ] Open a PDF that has close-ups. Read every page: the close-up, caption, strip and plot do not overlap each other or the footer, and no text runs off a page. The PDF text says eye images stay on this device only and are removed by Wipe session data. Nothing says or implies the person lied, cheated, or that anything is proof.
+
+## 13. Wording, labels and speech handling
+
+Covers the label change (POSSIBLE AI READING, POSSIBLE INCONSISTENCY), the shared privacy sentences and the speech changes. The label text and the PDF text have unit tests. Nothing below has been run in a browser.
+
+Labels and announcements:
+
+- [ ] Stamp width. Trigger POSSIBLE INCONSISTENCY (press **2** on the dashboard) at a wide desktop window, a half-width window and a phone-sized window (DevTools device mode, about 360 px). The full label stays inside the video stage and readable, on one line or wrapped onto two. It is never cut off.
+- [ ] With a screen reader on, trigger each flag. The alert reads "POSSIBLE AI READING at NN%. Gaze pattern resembles line-by-line reading. Indicator for human review." and "POSSIBLE INCONSISTENCY at NN%. A possible inconsistency coincided with unusual gaze signals. Indicator for human review." The stamp itself is not read out.
+- [ ] The event photo in the PDF is stamped with the same label in its footer, and the event page heading reads "EVENT 1: POSSIBLE AI READING".
+- [ ] Nowhere on the Landing, Setup, dashboard or PDF do the words "AI DETECTED", "FALSE", "forensic" or "integrity" appear as a label or title.
+- [ ] The contradiction box on the transcript panel is headed POSSIBLE INCONSISTENCY (FOR HUMAN REVIEW).
+
+Privacy wording:
+
+- [ ] Landing page, Setup consent box and the in-app note shown while listening each say that video and eye-tracking analysis run in the browser and nothing is uploaded, that speech is optional and Chrome and Edge **may** send microphone audio to their speech service, and that photos, eye images, transcript excerpts and reports stay on this device and are removed by Wipe session data.
+- [ ] The last PDF page is titled PRIVACY AND DATA HANDLING and says the same three things.
+- [ ] Setup shows "Recognition uses your browser language." next to the speech checkbox.
+
+Speech handling:
+
+- [ ] With speech unticked, a browser without speech recognition shows no speech message anywhere. With speech ticked in such a browser, the Setup screen shows "Speech recognition is not available in this browser. Analysis will use visual signals only." next to the checkbox, and the dashboard compatibility notice shows it too.
+- [ ] Webcam with speech **ticked** in Chrome: the camera prompt appears, then the microphone prompt from speech recognition, then SPEECH ON and a listening status. Speak a sentence and see it in the transcript panel. If the speech path does not start after the camera comes on, write it in the results log. This is the one behavior that changed in the webcam capture code.
+- [ ] In DevTools, `chrome://webrtc-internals` or the tab's microphone indicator shows one microphone capture (the recognition), not two.
+- [ ] Webcam with speech **unticked**: no microphone prompt and no microphone indicator.
+- [ ] The PDF cover has a "SPEECH ANALYSIS" line: "enabled" when ticked and "not enabled (by choice)" when not. "Speech analysis off" does not appear under DEGRADED MODES.
+
+## 14. Results log
 
 Write one line per failed or surprising step. Leave it empty if nothing went wrong.
 

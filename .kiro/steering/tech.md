@@ -16,7 +16,7 @@ Chrome and Edge desktop. Other browsers get a clear compatibility notice.
 
 ## Network policy
 
-With speech analysis off, no network requests after the model files load. With speech on, the browser's own speech service receives microphone audio.
+With speech analysis off, no network requests after the model files load. With speech on, the browser's own speech service may receive microphone audio.
 
 - This is the target. It is enforced statically by `npm run check:network` (no `fetch`, `XMLHttpRequest`, `WebSocket`, `sendBeacon` or `EventSource` in `src/` except the model loader in `src/tracking/modelLoader.ts`). It has not yet been confirmed in a browser Network tab (see docs/VERIFICATION.md).
 - Model and WASM are served from the same origin (`public/models`). MediaPipe fetches them itself.
@@ -24,9 +24,16 @@ With speech analysis off, no network requests after the model files load. With s
 - The speech request is made by the browser, not by Fovea's code, so it may not appear as an ordinary request in the page's Network tab. A quiet Network tab is not proof that no audio leaves the device when speech is on.
 - Screen capture requests video only (`getDisplayMedia` with `audio: false`). The shared tab's audio is requested only when speech analysis is on, and Fovea never analyzes or records it.
 
+## Privacy statements (must appear on Landing, Setup, README and the PDF privacy page)
+
+- Video and eye-tracking analysis run entirely in the browser on this device. Nothing is uploaded.
+- Speech analysis is optional and off by default. When it is on, Chrome and Edge may send microphone audio to their own speech service for transcription.
+- Photos, eye images, transcript excerpts and reports are stored on this device only (memory and IndexedDB) and are removed by Wipe session data.
+- Microphone use: the webcam stream is requested with `audio: false`. The browser's `SpeechRecognition` opens its own microphone capture, and only when speech analysis is on. Recognition uses the browser language.
+
 ## Performance budget
 
-- First meaningful load < 3 s on a laptop; the MediaPipe model and the PDF code are lazy-loaded. This is a target and has not been measured in a browser. The first page load is about 133.5 kB from the build output.
+- First meaningful load < 3 s on a laptop; the MediaPipe model and the PDF code are lazy-loaded. This is a target and has not been measured in a browser. The first page load is about 136.5 kB from the build output.
 - Analysis loop: requestAnimationFrame, 30 FPS target, auto-degrade to 15 FPS when frame time exceeds budget (33 ms), recover when stable.
 - Frame grabs use a detached canvas, not `OffscreenCanvas`. All analysis currently runs on the main thread. There is no worker.
 - No memory growth over 30 minutes: ring buffers for samples, max 50 stored evidence frames, evidence images downscaled to max 640 px wide JPEG. This has been designed for but not measured over a 30-minute run.

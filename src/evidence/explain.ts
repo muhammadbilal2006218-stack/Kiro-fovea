@@ -21,13 +21,13 @@ export function explain(e: ExplainInput): string[] {
       );
     }
     if (s.fixation > ON) {
-      out.push('Gaze rested on one region away from the camera for more than 2 seconds, as if looking at a second screen.');
+      out.push('Gaze rested on one region away from the camera for more than 2 seconds, which can resemble looking at a second screen.');
     }
     if (s.eyeContact > ON) {
       out.push("Eye contact with the screen dropped well below this person's own calibrated baseline.");
     }
     if (s.regularity > ON) {
-      out.push('The timing between return sweeps was unusually regular, which is typical of reading and uncommon in free recall.');
+      out.push('The timing between return sweeps was unusually regular, which can also occur during reading.');
     }
     if (s.dwell > ON) {
       out.push('Gaze stayed off-screen for an extended stretch.');

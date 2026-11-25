@@ -6,18 +6,29 @@ interface Capped {
   tMs: number;
   confidence: number;
   hasImage: boolean;
+  /**
+   * How many stored images the event holds (full photo plus eye close-up). Defaults to 1 when it has an image.
+   * The tiny before / during / after crops are not counted. They are dropped together with the event's images.
+   */
+  imageCount?: number;
 }
 
 /**
- * Which events must lose their image so at most `cap` images remain.
- * The lowest-confidence event goes first, and the oldest among equals. Metadata is kept.
+ * Which events must lose their images so at most `cap` images remain.
+ * The lowest-confidence event goes first, and the oldest among equals. All of an event's images go together.
+ * Metadata is kept.
  */
 export function imagesToDrop(events: Capped[], cap: number = MAX_STORED_IMAGES): string[] {
-  const withImage = events.filter((e) => e.hasImage);
-  const excess = withImage.length - cap;
-  if (excess <= 0) return [];
-  return [...withImage]
-    .sort((a, b) => a.confidence - b.confidence || a.tMs - b.tMs)
-    .slice(0, excess)
-    .map((e) => e.id);
+  const units = (e: Capped) => (e.hasImage ? (e.imageCount ?? 1) : 0);
+  const withImage = events.filter((e) => units(e) > 0);
+  let total = withImage.reduce((n, e) => n + units(e), 0);
+  if (total <= cap) return [];
+  const drop: string[] = [];
+  const order = [...withImage].sort((a, b) => a.confidence - b.confidence || a.tMs - b.tMs);
+  for (const e of order) {
+    if (total <= cap) break;
+    drop.push(e.id);
+    total -= units(e);
+  }
+  return drop;
 }

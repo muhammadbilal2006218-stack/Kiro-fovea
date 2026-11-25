@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react';
+import { ALERT_LABEL } from '../evidence/labels';
 import type { AlertType } from './contract';
 
-const TEXT: Record<AlertType, string> = { AI_DETECTED: 'AI DETECTED', FALSE: 'FALSE' };
 const SHOW_MS = 3500;
 
 /**
  * Crimson alert stamp over the video stage. The 600 ms glitch plays on mount (keyed by event id)
  * and is replaced by a static stamp under prefers-reduced-motion. Decorative: AlertBanner carries
  * the text alternative, so this is hidden from assistive tech.
+ *
+ * The labels are long ("POSSIBLE INCONSISTENCY"), so the type scales with the screen and the text may
+ * wrap onto two lines inside the stage instead of overflowing it.
  */
 export function Stamp({ alert }: { alert: { id: string; type: AlertType } | null }) {
   const [shown, setShown] = useState<{ id: string; type: AlertType } | null>(null);
@@ -21,12 +24,12 @@ export function Stamp({ alert }: { alert: { id: string; type: AlertType } | null
 
   if (!shown) return null;
   return (
-    <div aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center justify-center">
+    <div aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center justify-center p-2">
       <div
         key={shown.id}
-        className="stamp border-4 border-crimson bg-void/70 px-6 py-1 font-display text-6xl tracking-widest text-crimson sm:text-7xl"
+        className="stamp max-w-full border-4 border-crimson bg-void/70 px-3 py-1 text-center font-display text-3xl leading-tight tracking-wider text-crimson sm:px-6 sm:text-5xl sm:tracking-widest lg:text-6xl"
       >
-        {TEXT[shown.type]}
+        {ALERT_LABEL[shown.type]}
       </div>
     </div>
   );

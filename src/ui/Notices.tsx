@@ -1,4 +1,4 @@
-import type { Compat } from './contract';
+import type { BadKind, Compat, Quality } from './contract';
 
 /**
  * Lists what this browser cannot do. The speech message is included only when `speechEnabled` is true,
@@ -15,6 +15,44 @@ export function CompatNotice({ compat, speechEnabled = false }: { compat: Compat
           <li key={p}>{p}</li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+/** What to show, and what to try, when the picture is too dark or too blurry. Not an accusation. */
+export const QUALITY_TEXT: Record<BadKind, { title: string; spoken: string; hint: string }> = {
+  dark: {
+    title: 'VIDEO TOO DARK',
+    spoken: 'Video too dark.',
+    hint: 'Check that the lens cover is off and the room is lit. For a shared window, make sure it is not minimized and is not showing protected content.',
+  },
+  blurry: {
+    title: 'VIDEO TOO BLURRY',
+    spoken: 'Video too blurry.',
+    hint: 'Wait a moment for the camera to focus, and check that the lens is clean. For a shared window, make sure it is not minimized.',
+  },
+};
+
+/** Spoken once through the polite live region when the state changes. */
+export function qualityAnnouncement(q: Quality): string {
+  if (q === 'ok') return 'Video quality is back to normal. Analysis continues.';
+  return `${QUALITY_TEXT[q].spoken} Analysis is on hold. ${QUALITY_TEXT[q].hint}`;
+}
+
+/**
+ * Shown on the calibration and dashboard screens while the video is unusable. It has no live-region role on
+ * purpose: the change is announced once, politely, by the page's own status region, so it is not read twice.
+ */
+export function QualityNotice({ kind }: { kind: BadKind }) {
+  const t = QUALITY_TEXT[kind];
+  return (
+    <div className="panel border-amber p-3 text-sm" data-quality={kind}>
+      <p className="font-display text-xl text-amber">{t.title}</p>
+      <p className="mt-1">{t.hint}</p>
+      <p className="mt-1 text-xs text-ink/80">
+        Analysis is on hold until the picture recovers, and nothing is flagged in the meantime. The baseline is not
+        affected once it has been measured.
+      </p>
     </div>
   );
 }

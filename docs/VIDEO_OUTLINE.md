@@ -24,7 +24,7 @@ Total target: 3:00. Record the screen at 1080p with the system volume captured, 
 6. The event timeline with its numbered marks, and the Why? table.
 7. The PDF preview, scrolling through every page type, including the observation summary.
 8. The Kiro IDE: spec files, steering files, the Agent Hooks list, and a hook running after the agent saves a file. Confirm that the hooks appear and fire first (docs/VERIFICATION.md, section 10) and only film what you actually see.
-9. The terminal with `npm test` passing (131 tests at the time of writing).
+9. The terminal with `npm test` passing (262 tests at the time of writing).
 10. Optional, if tested on real hardware: Pause and Resume on a live webcam.
 
 ## Before recording

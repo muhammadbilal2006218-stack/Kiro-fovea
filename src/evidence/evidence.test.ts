@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Baseline } from '../detectors/types';
 import { ZERO_SIGNALS } from '../fusion/engine';
 import { emptyContributions } from '../fusion/fuse';
-import { buildReport, DISCLAIMER, type ReportData } from '../report/buildReport';
+import { buildReport, DISCLAIMER, qualityLine, qualityTotals, type ReportData } from '../report/buildReport';
 import { imagesToDrop } from './cap';
 import { explain } from './explain';
 import type { EvidenceEvent } from './types';
@@ -350,5 +350,71 @@ describe('PDF wording, cover and privacy', () => {
     expect(raw).toContain('removed by Wipe session data');
     expect(raw).toContain('never replace one');
     expect(raw).not.toMatch(/trust/i);
+  });
+});
+describe('PDF video quality line', () => {
+  const dark = (startMs: number, endMs: number) => ({ kind: 'dark' as const, startMs, endMs });
+  const blurry = (startMs: number, endMs: number) => ({ kind: 'blurry' as const, startMs, endMs });
+
+  it('adds up the seconds by kind and rounds them', () => {
+    expect(qualityTotals([dark(0, 4000), blurry(10000, 13400), dark(20000, 28600)])).toEqual({ darkS: 13, blurryS: 3 });
+    expect(qualityTotals([])).toEqual({ darkS: 0, blurryS: 0 });
+    expect(qualityTotals([dark(5000, 3000)])).toEqual({ darkS: 0, blurryS: 0 });
+  });
+
+  it('says no problems were recorded when the check ran and found none', () => {
+    expect(qualityLine([])).toBe('No video quality problems recorded');
+  });
+
+  it('gives the unusable seconds for each kind that occurred', () => {
+    expect(qualityLine([dark(0, 12000)])).toBe('Video quality: unusable for 12 s (dark)');
+    expect(qualityLine([blurry(0, 4000)])).toBe('Video quality: unusable for 4 s (blurry)');
+    expect(qualityLine([dark(0, 12000), blurry(20000, 24000)])).toBe('Video quality: unusable for 12 s (dark) / 4 s (blurry)');
+  });
+
+  it('does not claim "no problems" for a demo or for a session stored before the check existed', () => {
+    expect(qualityLine(undefined)).toBe('Video quality: not recorded for this session');
+    expect(qualityLine(undefined, true)).toContain('not checked');
+    expect(qualityLine([], true)).toContain('not checked');
+  });
+
+  const base: ReportData = {
+    caseId: 'FOV-20250101-ABC123',
+    startedAt: Date.UTC(2025, 0, 1, 12, 0, 0),
+    durationMs: 90000,
+    source: 'Local webcam',
+    events: [],
+    timeline: Array.from({ length: 91 }, (_, i) => ({ tMs: i * 1000, confidence: 20 })),
+    degraded: [],
+    cfg: { alertThreshold: 75, cooldownMs: 10000, alpha: 0.2, aiSustainMs: 4000 },
+  };
+  const text = async (d: ReportData) => {
+    const { blob, pages } = buildReport(d, { timelinePng: PIXEL, images: {} });
+    return { raw: new TextDecoder('latin1').decode(await blob.arrayBuffer()), pages };
+  };
+
+  it('prints the line on the cover, with a note about the timeline, when there was unusable video', async () => {
+    const { raw } = await text({ ...base, speech: 'not-enabled', quality: [dark(0, 12000), blurry(30000, 34000)] });
+    expect(raw).toContain('Video quality: unusable for 12 s \\(dark\\) / 4 s \\(blurry\\)');
+    expect(raw).toContain('too dark or too blurry to analyze');
+    expect(raw).toContain('count them as Normal');
+    expect(raw).not.toMatch(/trust|forensic/i);
+  });
+
+  it('prints "No video quality problems recorded" on the cover, without the note', async () => {
+    const { raw } = await text({ ...base, speech: 'not-enabled', quality: [] });
+    expect(raw).toContain('No video quality problems recorded');
+    expect(raw).not.toContain('too dark or too blurry');
+  });
+
+  it('says it was not checked in demo mode', async () => {
+    const { raw } = await text({ ...base, speech: 'demo' });
+    expect(raw).toContain('Video quality: not checked');
+  });
+
+  it('does not add a page to the report', async () => {
+    const plain = await text({ ...base, speech: 'not-enabled', quality: [] });
+    const withProblems = await text({ ...base, speech: 'not-enabled', quality: [dark(0, 12000), blurry(30000, 34000)] });
+    expect(withProblems.pages).toBe(plain.pages);
   });
 });

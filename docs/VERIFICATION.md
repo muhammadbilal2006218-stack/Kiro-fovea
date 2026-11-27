@@ -303,7 +303,60 @@ Speech handling:
 - [ ] Webcam with speech **unticked**: no microphone prompt and no microphone indicator.
 - [ ] The PDF cover has a "SPEECH ANALYSIS" line: "enabled" when ticked and "not enabled (by choice)" when not. "Speech analysis off" does not appear under DEGRADED MODES.
 
-## 14. Results log
+## 14. Video quality guard
+
+The dark and blurry check is a plain pixel test. Every limit is a starting value. They have been checked on synthetic pictures only and on no real camera, so this section is where they get tuned. The design aim is that normal use never shows a notice, so a notice in good light is a bug in the limits, not in your lighting.
+
+Read the raw numbers first. Run `npm run dev` (the numbers are not in the production build), open the browser console and filter for `[quality]`. Every half second it prints `brightness`, `contrast`, `sharpness`, `relative` (sharpness against contrast squared), what the single sample looked like (`raw`) and the debounced `state`. The last 600 rows (5 minutes) are kept in `window.__foveaQuality`. To copy them: `copy(JSON.stringify(__foveaQuality))`. The limits are in `QUALITY_CONFIG` at the top of `src/capture/frameQuality.ts`. To trigger a notice, a picture must pass the **enter** limits for 1.5 s. To clear it, it must pass the wider **exit** limits for 1 s. The numbers to compare with are in `.kiro/specs/capture/design.md`.
+
+Use a live webcam session (not Demo Mode, which skips the check).
+
+Record normal numbers (these steps decide whether the limits suit your camera):
+
+- [ ] In normal room light, face the camera for a minute and write down the typical `brightness`, `contrast`, `sharpness` and `relative`: ______. Expected, from the synthetic scenes and not measured: brightness 40 or more, contrast 15 or more, sharpness well above 8, relative above 0.012. If your own `relative` is below 0.012, or `sharpness` is below 8, in good light, the blur limit is too close for your camera: lower `blurEnter` before anything else.
+- [ ] Repeat with a plain wall behind you and with a busy background. Write down the numbers: ______.
+- [ ] Lower the room light step by step. Write down the brightness and contrast at which the picture looks too dark to you, and at which the notice appears (it should appear only below brightness 20 together with contrast 25, or contrast below 4): ______.
+
+No false notice:
+
+- [ ] Run a full session of at least 5 minutes in normal lighting (calibration, then the dashboard). VIDEO TOO DARK and VIDEO TOO BLURRY never appear, and no `raw` value other than `ok` lasts for more than a second or two.
+- [ ] In a slightly dim room (one lamp, not the ceiling light) the notice never appears.
+- [ ] Switch the room light off and on again within a second. No notice.
+- [ ] Walk a hand in front of the lens for about a second. No notice.
+- [ ] Move your head quickly from side to side for ten seconds. No notice, and the `sharpness` stays well above 4.
+- [ ] If your camera has autofocus, move a close object in and out of view so it refocuses a few times. No notice.
+- [ ] Shake the laptop or camera briefly. No notice.
+- [ ] The first seconds after Start, while the camera sets its exposure, show no notice, or one that clears by itself. Write down what you see: ______.
+- [ ] The frame rate shown on the dashboard stays at its usual value (30, or 15 on a slow machine) with the check running, and does not dip at the half-second marks.
+
+Lens covered:
+
+- [ ] On the dashboard, put a cover or your hand over the lens. Within about 2 seconds a VIDEO TOO DARK notice appears. There is no sound. A screen reader says "Video too dark. Analysis is on hold." once, politely, and the notice itself is not read a second time.
+- [ ] Keep it covered for 30 seconds. No POSSIBLE AI READING or POSSIBLE INCONSISTENCY alert appears, no new photo is added, and pressing **1** or **2** does nothing.
+- [ ] Uncover it. After about 1 second the notice clears and the screen reader says the video quality is back to normal. The baseline is not measured again (the dashboard stays up) and flagging works again.
+- [ ] Cover the lens with a finger in a lit room (a flat, pink picture). Write down what the notice says: ______. A flat picture is reported as dark whatever its brightness.
+- [ ] End the session and open the report. The cover says "Video quality: unusable for about 30 s (dark)" (give or take a few seconds) and the note under it. The timeline for that stretch is a flat line at 0% with no gap.
+
+Calibration:
+
+- [ ] Start a webcam session and cover the lens during the 10 s calibration. The panel says "ON HOLD: waiting for usable video" and VIDEO TOO DARK is shown, not NO SUBJECT. The ring does not advance. Uncover it. The ring starts again from 0 about a second later and the 10 seconds run to the end.
+- [ ] Cancel works while the notice is showing.
+
+Blur and other pictures:
+
+- [ ] Defocus the view (turn the focus ring if there is one, or smear the lens with a clean cloth). Write down whether VIDEO TOO BLURRY appears and how blurred the view had to be: ______. Only a heavy defocus is expected to trigger it. A mild defocus should not. If you see a heavy defocus that is never flagged, write down the `sharpness` and `relative` values: ______.
+- [ ] Point the camera at a plain, evenly lit wall with nothing on it. Write down what the notice says, if any: ______.
+- [ ] Share a window with **Zoom / Teams capture**, then minimize that window. Write down what happens: a notice, a frozen picture, or a black picture. A frozen picture will not trigger the notice, because it is still sharp.
+- [ ] Share a window that shows protected (DRM) video, or a locked screen, if you have one. It should show VIDEO TOO DARK.
+
+Other states:
+
+- [ ] Pause while the notice is showing. The notice goes away and the PAUSED overlay shows. Resume with the problem still there. The notice comes back after about 1.5 s.
+- [ ] Switch to another camera while the notice is showing. The state starts again from OK.
+- [ ] Once a notice is showing, bring the light up slowly until the picture is just usable. The notice stays until the picture is clearly better (brightness 30 and contrast 35, or contrast 7), and then clears after about 1 s, without flicker.
+- [ ] Reload after a session with a bad period, then open the stored session. The report builds and still shows the quality line (IndexedDB keeps the intervals in the session meta).
+- [ ] Build the production bundle (`npm run build`, `npm run preview`). The console shows no `[quality]` lines and `window.__foveaQuality` is undefined.
+## 15. Results log
 
 Write one line per failed or surprising step. Leave it empty if nothing went wrong.
 

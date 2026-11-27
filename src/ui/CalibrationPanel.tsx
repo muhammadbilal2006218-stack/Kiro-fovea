@@ -1,6 +1,7 @@
 import { colors } from '../theme/tokens';
 
-export type CalibrationStep = 'loading' | 'waiting' | 'measuring';
+/** 'video' means the picture is too dark or too blurry: the measurement is on hold and the notice explains why. */
+export type CalibrationStep = 'loading' | 'waiting' | 'measuring' | 'video';
 
 interface Props {
   /** The tracker's calibration value, 0..1. */
@@ -21,9 +22,11 @@ export function CalibrationPanel({ progress, step, speechEnabled, demo, onCancel
   const status =
     step === 'loading'
       ? 'LOADING TRACKING MODEL...'
-      : step === 'waiting'
-        ? 'NO SUBJECT: face the camera so both eyes are visible.'
-        : `MEASURING BASELINE ${pct}%`;
+      : step === 'video'
+        ? 'ON HOLD: waiting for usable video. The measurement restarts when the picture recovers.'
+        : step === 'waiting'
+          ? 'NO SUBJECT: face the camera so both eyes are visible.'
+          : `MEASURING BASELINE ${pct}%`;
 
   return (
     <section className="panel p-4" aria-label="Calibration">
@@ -45,7 +48,7 @@ export function CalibrationPanel({ progress, step, speechEnabled, demo, onCancel
             cy="100"
             r={R}
             fill="none"
-            stroke={step === 'waiting' ? colors.amber : colors.phosphor}
+            stroke={step === 'waiting' || step === 'video' ? colors.amber : colors.phosphor}
             strokeWidth="10"
             strokeLinecap="round"
             strokeDasharray={CIRC}
@@ -59,7 +62,7 @@ export function CalibrationPanel({ progress, step, speechEnabled, demo, onCancel
         </svg>
       </div>
 
-      <p role="status" className={`text-center text-sm ${step === 'waiting' ? 'text-amber' : 'text-ink'}`}>
+      <p role="status" className={`text-center text-sm ${step === 'waiting' || step === 'video' ? 'text-amber' : 'text-ink'}`}>
         {status}
       </p>
 

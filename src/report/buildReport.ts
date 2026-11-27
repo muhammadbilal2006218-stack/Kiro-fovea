@@ -26,7 +26,32 @@ export interface ReportData {
   baseline?: Baseline | null;
   /** The speech choice, shown on its own line on the cover. Missing means it was not recorded. */
   speech?: 'enabled' | 'not-enabled' | 'demo';
+  /**
+   * Stretches where the picture was too dark or too blurry, in session milliseconds. An empty array means the
+   * check ran and found none. Missing means it was not recorded (a session stored by an older version).
+   */
+  quality?: Array<{ kind: 'dark' | 'blurry'; startMs: number; endMs: number }>;
 }
+
+/** Seconds of unusable video by kind, rounded. Pure, so the cover line can be tested without a PDF. */
+export function qualityTotals(quality: NonNullable<ReportData['quality']>): { darkS: number; blurryS: number } {
+  const secs = (kind: 'dark' | 'blurry') =>
+    Math.round(quality.filter((q) => q.kind === kind).reduce((n, q) => n + Math.max(0, q.endMs - q.startMs), 0) / 1000);
+  return { darkS: secs('dark'), blurryS: secs('blurry') };
+}
+
+/** The cover line about picture quality. Hedged: it says what the check judged, not why. */
+export function qualityLine(quality: ReportData['quality'], demo = false): string {
+  if (demo) return 'Video quality: not checked (demo mode uses simulated video)';
+  if (!quality) return 'Video quality: not recorded for this session';
+  const { darkS, blurryS } = qualityTotals(quality);
+  const parts = [darkS > 0 ? `${darkS} s (dark)` : '', blurryS > 0 ? `${blurryS} s (blurry)` : ''].filter(Boolean);
+  if (parts.length === 0) return 'No video quality problems recorded';
+  return `Video quality: unusable for ${parts.join(' / ')}`;
+}
+
+export const QUALITY_NOTE =
+  'The picture looked too dark or too blurry to analyze in these periods. No signals were analyzed, no moments were flagged, and the timeline shows them at 0%, so the band times count them as Normal.';
 
 export interface StripAsset {
   /** Milliseconds relative to the flagged moment, negative before. */
@@ -165,6 +190,9 @@ export function buildReport(data: ReportData, assets: ReportAssets): { blob: Blo
   row('INPUT SOURCE', data.source);
   row('FLAGGED EVENTS', String(data.events.length));
   write(SPEECH_LINE[data.speech ?? 'unknown'], { size: 12, gap: 4 });
+  const qLine = qualityLine(data.quality, data.speech === 'demo');
+  write(qLine, { size: 12, gap: qLine.startsWith('Video quality: unusable') ? 1 : 4 });
+  if (qLine.startsWith('Video quality: unusable')) write(QUALITY_NOTE, { size: 8, color: colors['phosphor-dim'], gap: 4 });
   // Leaving speech off is a choice. Sessions stored by an older version listed it as a degraded mode, so drop that entry.
   const degraded = data.degraded.filter((d) => !d.startsWith('Speech analysis off'));
   row('DEGRADED MODES', degraded.length ? degraded.join('; ') : 'None recorded');

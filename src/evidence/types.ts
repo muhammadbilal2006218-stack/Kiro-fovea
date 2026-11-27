@@ -43,6 +43,11 @@ export interface SessionMeta {
   degraded: string[];
   /** The speech choice for this session, for the report cover. Absent on sessions stored by older versions. */
   speech?: 'enabled' | 'not-enabled' | 'demo';
+  /**
+   * Stretches where the picture was too dark or too blurry to analyze, in session milliseconds. An empty array
+   * means the check ran and found none. Absent on demo sessions and on sessions stored by older versions.
+   */
+  quality?: Array<{ kind: 'dark' | 'blurry'; startMs: number; endMs: number }>;
   /** The subject's calibration baseline (latest calibration), kept for the gaze summary page. */
   baseline?: Baseline | null;
 }

@@ -302,7 +302,7 @@ async function ensureCamera(): Promise<void> {
   if (session && alive) return;
   if (session) stopStream(session.stream);
   // Same capture call and constraints the app uses. Video only.
-  session = await startWebcam(undefined, false);
+  session = await startWebcam(undefined);
   ui.video.srcObject = session.stream;
   await ui.video.play();
   ui.res.textContent = `${ui.video.videoWidth} x ${ui.video.videoHeight} (analysis frame: longest side 640, frame loop default)`;

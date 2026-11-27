@@ -9,7 +9,7 @@ Covers the visual theme, the four screens (including consent and setup), the das
 2. THE UI SHALL render CRT scanlines and a vignette that do not intercept pointer events. THE user SHALL be able to switch them off, and THE UI SHALL hide them under `prefers-contrast: more`.
 3. THE UI SHALL show a large circular iris-scope whose pupil dilates with detected eye openness.
 4. THE UI SHALL show a scrolling EKG-style gaze trace.
-5. WHEN AI DETECTED or FALSE fires, THE UI SHALL play a 600 ms glitch/RGB-split stamp animation.
+5. WHEN POSSIBLE AI READING or POSSIBLE INCONSISTENCY fires, THE UI SHALL play a 600 ms glitch/RGB-split stamp animation. THE stamp text SHALL scale with the screen width and wrap onto two lines rather than overflow the video stage. Every place that names a flag (stamp, alert text, event list, photo footer, PDF) SHALL use the shared `ALERT_LABEL` map in `src/evidence/labels.ts`, and the alert announcement SHALL end with "Indicator for human review."
 6. WHILE `prefers-reduced-motion: reduce` is set, THE UI SHALL disable flicker, glitch, scrolling and animated transitions, and show static equivalents.
 
 ### Screens and consent
@@ -30,8 +30,8 @@ Covers the visual theme, the four screens (including consent and setup), the das
 17. THE UI SHALL let the user switch off the single-key shortcuts, and SHALL offer a keyboard way to lock and release a face.
 
 ### Demo mode, shortcuts and audio
-18. WHEN Demo Mode is on, THE system SHALL replay a bundled scripted scenario covering calibration, yellow, red, AI DETECTED, FALSE and the PDF in under 90 seconds without camera or microphone access. Everything it shows SHALL be labeled as simulated.
-19. THE UI SHALL provide keyboard shortcuts on the Dashboard to force AI DETECTED (1) and FALSE (2) scenarios, toggle debug tuning (D) and mute (M). Forced scenarios SHALL go through the same 75% gate.
+18. WHEN Demo Mode is on, THE system SHALL replay a bundled scripted scenario covering calibration, yellow, red, POSSIBLE AI READING, POSSIBLE INCONSISTENCY and the PDF in under 90 seconds without camera or microphone access. Everything it shows SHALL be labeled as simulated.
+19. THE UI SHALL provide keyboard shortcuts on the Dashboard to force POSSIBLE AI READING (1) and POSSIBLE INCONSISTENCY (2) scenarios, toggle debug tuning (D) and mute (M). Forced scenarios SHALL go through the same 75% gate.
 20. THE system SHALL synthesize alert audio with the Web Audio API only, with a mute toggle, and SHALL unlock audio on the first user gesture.
 
 ### Other

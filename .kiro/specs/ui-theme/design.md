@@ -36,13 +36,13 @@ A 12-column grid on wide screens: the stage (7 columns) and a Gauge, IrisScope a
 
 ## Demo mode (`src/demo`)
 
-- `scenario.ts` builds about 60 seconds of seeded synthetic `GazeSample`s and two transcript lines: 0-16 s steady (calibration ends at 10 s), 16-29 s reading pattern (yellow at about 20 s, red at about 23 s, AI DETECTED at about 26.5 s), 29-37 s steady, 37-47 s darting with the second claim at 39 s (FALSE at about 40 s), 47-60 s steady, then the report. The player runs these through the real detectors, fusion and alert gate, so the demo exercises the real pipeline.
+- `scenario.ts` builds about 60 seconds of seeded synthetic `GazeSample`s and two transcript lines: 0-16 s steady (calibration ends at 10 s), 16-29 s reading pattern (yellow at about 20 s, red at about 23 s, POSSIBLE AI READING at about 26.5 s), 29-37 s steady, 37-47 s darting with the second claim at 39 s (POSSIBLE INCONSISTENCY at about 40 s), 47-60 s steady, then the report. The player runs these through the real detectors, fusion and alert gate, so the demo exercises the real pipeline.
 - A stylized face drawn on a canvas, labeled "SIMULATED SUBJECT", stands in for video. The evidence photos in a demo report are of that drawing.
-- Shortcuts (Dashboard only): `1` force AI DETECTED, `2` force FALSE, `D` debug, `M` mute. A forced scenario raises the signals through the real engine. It is labeled "manual scenario" in the alerts and in the report, and it does not bypass the 75% rule. They can be switched off with the footer checkbox.
+- Shortcuts (Dashboard only): `1` force POSSIBLE AI READING, `2` force POSSIBLE INCONSISTENCY, `D` debug, `M` mute. A forced scenario raises the signals through the real engine. It is labeled "manual scenario" in the alerts and in the report, and it does not bypass the 75% rule. They can be switched off with the footer checkbox.
 
 ## Audio (`src/audio`)
 
-A 1.8 s sound built from two dissonant sawtooth oscillators and a sine with vibrato through a sweeping low-pass filter, plus a short noise burst. AI DETECTED glides up, FALSE glides down. The `AudioContext` is resumed on the first pointer or key event. A mute toggle (button and `M`) silences it.
+A 1.8 s sound built from two dissonant sawtooth oscillators and a sine with vibrato through a sweeping low-pass filter, plus a short noise burst. POSSIBLE AI READING glides up, POSSIBLE INCONSISTENCY glides down. The `AudioContext` is resumed on the first pointer or key event. A mute toggle (button and `M`) silences it.
 
 ## Accessibility
 

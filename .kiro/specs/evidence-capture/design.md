@@ -15,6 +15,17 @@ interface TimelinePoint { tMs: number; confidence: number; }
 
 - `explain.ts` (pure): maps contributing signals to plain-English sentences, shared with the report.
 
+## Eye evidence modules
+
+- `eyeBox.ts` (pure): `eyeCropBox(landmarks, frameW, frameH, padding)` returns `{x,y,w,h}` in whole pixels or null. It takes the bounding box of the contour and iris-ring landmarks of both eyes (indices from `tracking/landmarks.ts`, read-only), adds `padding` times the box width on each side, grows a box flatter than `MIN_ASPECT` (0.35) vertically, then clamps to the frame. Null for missing or short landmarks, non-finite values, a frame under 1 px, a box under 1 px wide, or a clamped crop under `MIN_CROP_PX` (8).
+- `eyeCrop.ts` (canvas): `captureEyeCloseup(frame, landmarks, sample)` draws the crop from the full-resolution video or demo canvas, scaled to 480 px wide (at most 8x), with `crimson` iris rings and a gaze arrow from `sample.ah` and `sample.av`. `captureTinyEye` makes the 160 px strip crop. Both read the frame before their first `await`, so call them in the same tick as `annotateFrame`. Both resolve to null on failure.
+- `strip.ts`: pure helpers `pushRing`, `pickBefore`, `shouldCapture`, and the `StripRing` class (the ring, the "during" crop, the "after" timers, `clear()`). Constants: interval 2000 ms, ring 5, before count 2, before age 1 to 6 s, after offsets 2 s and 4 s, stale frame 500 ms.
+- `gazeLog.ts`: `GazePoint`, the 5 Hz interval, the 4 hour cap (72,000 points), `classifyGaze`, `sideOf` and `describeGaze`. `away` uses `isOffScreen(ah, av, null)` from `detectors/dwell` (read-only), which is the same test that produced the calibration `eyeContactRatio`. The other bins are reporting bins only: a center zone of `max(5 deg, 1.5 x the subject's own spread)` horizontally and `max(4 deg, 1.5 x spread)` vertically (never larger than the away limits), then the dominant axis picks left, right, up or down.
+- Sign convention: `ah > 0` is toward the right of the camera image, which is the subject's left (the frame is not mirrored). `av > 0` is downward. The sign of the head-pose part of `ah` and `av` has not been checked on a real face.
+- `store.ts` adds a `gaze` object store (database version 2, created only if missing so a version 1 session survives), `addGazePoint` (flushed every 100 points), `noteBaseline` (kept in the session metadata), and `attachStripFrame` for the late "after" crops.
+- `types.ts`: `EvidenceEvent` gains optional `eyeImage`, `eyeImageSize`, `strip` and `gaze`. Optional, so a session stored before this feature still loads.
+- `App.tsx` wiring only: an `observe()` helper called from both frame loops (latest frame, baseline, gaze log, strip ring, never throws), and `captureEvidence` starting the photo, close-up and "during" grabs in one tick.
+
 ## Decisions
 
 - Images stored as Blobs, not data URLs, to reduce memory.

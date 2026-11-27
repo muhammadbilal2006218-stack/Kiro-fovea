@@ -152,7 +152,7 @@ export class SpeechListener {
         this.h.onStatus('error', 'NO MICROPHONE FOUND. Analysis continues on visual signals only.');
       } else if (e.error === 'network') {
         // Chrome's recognizer is served online. Say so rather than failing silently.
-        this.h.onStatus('error', 'SPEECH SERVICE UNREACHABLE. Chrome processes speech online. Visual signals only.');
+        this.h.onStatus('error', 'SPEECH SERVICE UNREACHABLE. Chrome may process speech online. Visual signals only.');
       } else {
         this.h.onStatus('error', `SPEECH ERROR: ${e.error}`);
       }

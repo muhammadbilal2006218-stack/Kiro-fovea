@@ -44,8 +44,11 @@ export async function listCameras(): Promise<MediaDeviceInfo[]> {
   return all.filter((d) => d.kind === 'videoinput');
 }
 
-/** Video only unless `withAudio` is true. Fovea asks for the microphone only when speech analysis is enabled. */
-export async function startWebcam(deviceId?: string, withAudio = false): Promise<CaptureSession> {
+/**
+ * Video only. The webcam stream never carries audio: when speech analysis is on, SpeechRecognition opens its
+ * own microphone capture, so asking for a second one here would only leave an unused microphone track open.
+ */
+export async function startWebcam(deviceId?: string): Promise<CaptureSession> {
   if (!navigator.mediaDevices?.getUserMedia) throw new CaptureError('unsupported', 'CAMERA API NOT AVAILABLE.');
   const video: MediaTrackConstraints = {
     width: { ideal: 1280 },
@@ -53,18 +56,7 @@ export async function startWebcam(deviceId?: string, withAudio = false): Promise
     ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: 'user' }),
   };
   try {
-    let stream: MediaStream;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({ video, audio: withAudio });
-    } catch (e) {
-      // If only the microphone is the problem, continue with video alone.
-      const n = (e as { name?: string })?.name;
-      if (withAudio && (n === 'NotAllowedError' || n === 'NotFoundError')) {
-        stream = await navigator.mediaDevices.getUserMedia({ video, audio: false });
-      } else {
-        throw e;
-      }
-    }
+    const stream = await navigator.mediaDevices.getUserMedia({ video, audio: false });
     const settings = stream.getVideoTracks()[0]?.getSettings();
     return { stream, kind: 'webcam', hasAudio: stream.getAudioTracks().length > 0, deviceId: settings?.deviceId };
   } catch (e) {

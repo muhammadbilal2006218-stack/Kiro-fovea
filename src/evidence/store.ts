@@ -1,19 +1,31 @@
+import type { Baseline } from '../detectors/types';
 import { imagesToDrop, MAX_STORED_IMAGES, MAX_TIMELINE_POINTS } from './cap';
+import { MAX_GAZE_POINTS, type GazePoint } from './gazeLog';
+import type { StripFrame } from './strip';
 import type { EvidenceEvent, SessionMeta, TimelinePoint } from './types';
 
 const DB_NAME = 'fovea-session';
+const DB_VERSION = 2;
 const FLUSH_EVERY = 15;
+const GAZE_FLUSH_EVERY = 100;
+const STORES: Array<[string, string]> = [
+  ['events', 'id'],
+  ['timeline', 'tMs'],
+  ['meta', 'key'],
+  ['gaze', 'tMs'],
+];
 
 function openDb(): Promise<IDBDatabase | null> {
   if (typeof indexedDB === 'undefined') return Promise.resolve(null);
   return new Promise((resolve) => {
     try {
-      const req = indexedDB.open(DB_NAME, 1);
+      const req = indexedDB.open(DB_NAME, DB_VERSION);
       req.onupgradeneeded = () => {
+        // Version 1 had no "gaze" store. Create only what is missing so older sessions survive.
         const db = req.result;
-        db.createObjectStore('events', { keyPath: 'id' });
-        db.createObjectStore('timeline', { keyPath: 'tMs' });
-        db.createObjectStore('meta', { keyPath: 'key' });
+        for (const [name, keyPath] of STORES) {
+          if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath });
+        }
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => resolve(null);
@@ -39,10 +51,13 @@ function done(tx: IDBTransaction): Promise<void> {
 export class SessionStore {
   events: EvidenceEvent[] = [];
   timeline: TimelinePoint[] = [];
+  /** Gaze angles, about 5 per second, for the gaze summary page. */
+  gaze: GazePoint[] = [];
   meta: SessionMeta | null = null;
   persistent = false;
   private db: IDBDatabase | null = null;
   private pendingTimeline: TimelinePoint[] = [];
+  private pendingGaze: GazePoint[] = [];
 
   /** Open the database and load any session left from before a reload. */
   async open(): Promise<void> {
@@ -59,6 +74,7 @@ export class SessionStore {
       });
     this.events = (await read<EvidenceEvent>('events')).sort((a, b) => a.tMs - b.tMs);
     this.timeline = (await read<TimelinePoint>('timeline')).sort((a, b) => a.tMs - b.tMs);
+    this.gaze = (await read<GazePoint>('gaze')).sort((a, b) => a.tMs - b.tMs);
     this.meta = (await read<SessionMeta>('meta'))[0] ?? null;
   }
 
@@ -80,18 +96,47 @@ export class SessionStore {
   async addEvent(ev: EvidenceEvent): Promise<void> {
     this.events.push(ev);
     const drop = imagesToDrop(
-      this.events.map((e) => ({ id: e.id, tMs: e.tMs, confidence: e.confidence, hasImage: e.image !== null })),
+      this.events.map((e) => {
+        const imageCount = (e.image ? 1 : 0) + (e.eyeImage ? 1 : 0);
+        return { id: e.id, tMs: e.tMs, confidence: e.confidence, hasImage: imageCount > 0, imageCount };
+      }),
       MAX_STORED_IMAGES,
     );
     for (const id of drop) {
       const e = this.events.find((x) => x.id === id);
       if (e) {
+        // Images, eye close-up and strip go together. The metadata stays.
         e.image = null;
         e.imageSize = null;
+        e.eyeImage = null;
+        e.eyeImageSize = null;
+        e.strip = null;
         await this.put('events', e);
       }
     }
     await this.put('events', ev);
+  }
+
+  /** Add an "after" crop to an event that is still holding its images. Ignored if it was wiped or dropped. */
+  async attachStripFrame(id: string, frame: StripFrame): Promise<void> {
+    const ev = this.events.find((e) => e.id === id);
+    if (!ev || ev.strip === null || ev.strip === undefined) return;
+    ev.strip = [...ev.strip, frame].sort((a, b) => a.offsetMs - b.offsetMs);
+    await this.put('events', ev);
+  }
+
+  /** Remember the calibration baseline for the gaze summary. Only writes when it changes. */
+  noteBaseline(baseline: Baseline): void {
+    if (!this.meta || this.meta.baseline === baseline) return;
+    this.meta = { ...this.meta, baseline };
+    void this.put('meta', this.meta);
+  }
+
+  addGazePoint(p: GazePoint): void {
+    this.gaze.push(p);
+    if (this.gaze.length > MAX_GAZE_POINTS) this.gaze.shift();
+    this.pendingGaze.push(p);
+    if (this.pendingGaze.length >= GAZE_FLUSH_EVERY) void this.flush();
   }
 
   addTimelinePoint(p: TimelinePoint): void {
@@ -105,10 +150,13 @@ export class SessionStore {
   async flush(): Promise<void> {
     if (!this.db) return;
     const batch = this.pendingTimeline;
+    const gazeBatch = this.pendingGaze;
     this.pendingTimeline = [];
+    this.pendingGaze = [];
     try {
-      const tx = this.db.transaction(['timeline', 'meta'], 'readwrite');
+      const tx = this.db.transaction(['timeline', 'gaze', 'meta'], 'readwrite');
       batch.forEach((p) => tx.objectStore('timeline').put(p));
+      gazeBatch.forEach((p) => tx.objectStore('gaze').put(p));
       if (this.meta) tx.objectStore('meta').put(this.meta);
       await done(tx);
     } catch {
@@ -120,13 +168,16 @@ export class SessionStore {
   async wipe(): Promise<void> {
     this.events = [];
     this.timeline = [];
+    this.gaze = [];
     this.meta = null;
     this.pendingTimeline = [];
+    this.pendingGaze = [];
     if (!this.db) return;
     try {
-      const tx = this.db.transaction(['events', 'timeline', 'meta'], 'readwrite');
+      const tx = this.db.transaction(['events', 'timeline', 'gaze', 'meta'], 'readwrite');
       tx.objectStore('events').clear();
       tx.objectStore('timeline').clear();
+      tx.objectStore('gaze').clear();
       tx.objectStore('meta').clear();
       await done(tx);
     } catch {

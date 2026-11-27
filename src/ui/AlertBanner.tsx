@@ -1,11 +1,6 @@
 import { formatClock } from '../evidence/annotate';
+import { ALERT_LABEL, ALERT_WHY } from '../evidence/labels';
 import type { AlertEvent } from './contract';
-
-const LABEL = { AI_DETECTED: 'AI DETECTED', FALSE: 'FALSE' } as const;
-const WHY = {
-  AI_DETECTED: 'Gaze pattern is consistent with reading from a script.',
-  FALSE: 'A stress or inconsistency indicator coincided with visual signals.',
-} as const;
 
 /** Text alternative for alerts (aria-live) plus a visible log of the latest ones. */
 export function AlertBanner({ alerts, originMs }: { alerts: AlertEvent[]; originMs: number }) {
@@ -16,7 +11,7 @@ export function AlertBanner({ alerts, originMs }: { alerts: AlertEvent[]; origin
       <div role="alert" aria-live="assertive" aria-atomic="true" className="text-sm">
         {last ? (
           <p className="text-crimson">
-            {LABEL[last.type]} at {Math.round(last.confidence)}%. {WHY[last.type]}
+            {ALERT_LABEL[last.type]} at {Math.round(last.confidence)}%. {ALERT_WHY[last.type]}
             {last.manual ? ' (MANUAL SCENARIO)' : ''}
           </p>
         ) : (
@@ -30,7 +25,7 @@ export function AlertBanner({ alerts, originMs }: { alerts: AlertEvent[]; origin
             .reverse()
             .map((a) => (
               <li key={a.id}>
-                {LABEL[a.type]} {Math.round(a.confidence)}% at T+{formatClock(a.tMs - originMs)}
+                {ALERT_LABEL[a.type]} {Math.round(a.confidence)}% at T+{formatClock(a.tMs - originMs)}
               </li>
             ))}
         </ul>

@@ -1,9 +1,9 @@
-# Fovea: Real-Time Gaze Forensics for Interview Integrity
+# Fovea: Real-Time Gaze Observation for Interviews
 
-Fovea watches eye movement and blinks during a live video interview, and optionally speech. It flags two patterns and produces a forensic PDF dossier:
+Fovea watches eye movement and blinks during a live video interview, and optionally speech. It flags two patterns and produces a PDF report:
 
-- **AI DETECTED**: gaze behavior consistent with reading from a hidden script.
-- **FALSE**: a stress or inconsistency indicator that coincides with visual signals.
+- **POSSIBLE AI READING**: a gaze pattern that resembles reading text off-screen.
+- **POSSIBLE INCONSISTENCY**: a statement that appears to conflict with an earlier one, or stress indicators, together with unusual gaze signals.
 
 Video is analyzed in the browser. There is no backend, no upload and no API key. The face model and its WASM files are served from the same origin as the app. Speech analysis is optional and off by default, and has its own privacy caveat (see [Privacy and network](#privacy-and-network)).
 
@@ -28,7 +28,7 @@ Other commands:
 
 | Command | What it does |
 |---|---|
-| `npm test` | Runs the Vitest suite (94 tests at the time of writing). |
+| `npm test` | Runs the Vitest suite (262 tests at the time of writing). |
 | `npm run lint` | Type-checks with `tsc --noEmit`. |
 | `npm run check:network` | Fails if `fetch`, `XMLHttpRequest`, `WebSocket`, `sendBeacon` or `EventSource` appear in `src/` outside the model loader. |
 | `npm run check:tokens` | Fails if a raw hex color appears outside `src/theme/tokens.ts`. |
@@ -50,11 +50,11 @@ The app has four screens, switched by state (there is no router):
    - **End session + report**: stops capture, releases the camera and builds the PDF.
    - Panels: confidence gauge, iris scope, alerts, event timeline, gaze trace, blink statistics, telemetry, transcript and the collapsible **Why?** table.
 
-Keys on the dashboard: **1** and **2** force a manual AI DETECTED or FALSE scenario, **D** opens debug tuning, **M** mutes. Forced scenarios still go through the 75% gate. The single-key shortcuts can be switched off with the checkbox in the footer. In capture mode you can click a face in the video to lock tracking onto it, or use the **Lock next face** and **Release lock** buttons.
+Keys on the dashboard: **1** and **2** force a manual POSSIBLE AI READING or POSSIBLE INCONSISTENCY scenario, **D** opens debug tuning, **M** mutes. Forced scenarios still go through the 75% gate. The single-key shortcuts can be switched off with the checkbox in the footer. In capture mode you can click a face in the video to lock tracking onto it, or use the **Lock next face** and **Release lock** buttons.
 
 ## What it does
 
-**Capture.** Webcam via `getUserMedia`, or a window or tab via `getDisplayMedia`. Permission denial, stream end and device switching each show an in-theme message, and so does a shared screen without audio when speech analysis is on. Analysis runs on a `requestAnimationFrame` loop at 30 FPS and drops to 15 FPS when frames take too long. In capture mode the largest face is tracked, and you can click a face to lock onto it.
+**Capture.** Webcam via `getUserMedia`, or a window or tab via `getDisplayMedia`. Permission denial, stream end and device switching each show an in-theme message, and so does a shared screen without audio when speech analysis is on. Analysis runs on a `requestAnimationFrame` loop at 30 FPS and drops to 15 FPS when frames take too long. In capture mode the largest face is tracked, and you can click a face to lock onto it. About twice a second a simple pixel test checks that the picture is not too dark or too blurry. While it is, a VIDEO TOO DARK or VIDEO TOO BLURRY notice shows, analysis is on hold (nothing is flagged or photographed, and an unfinished calibration restarts), and the report cover says how many seconds were affected. It does not run in Demo Mode.
 
 **Tracking.** MediaPipe FaceLandmarker with iris landmarks, blendshapes and the transformation matrix, using the GPU delegate and falling back to CPU. Per frame it computes eye aspect ratio (blinks), iris position inside the eye, head yaw and pitch, and a combined gaze angle. The first 10 seconds calibrate a personal baseline, and every threshold after that is relative to it.
 
@@ -71,16 +71,17 @@ Keys on the dashboard: **1** and **2** force a manual AI DETECTED or FALSE scena
 | Contradiction | A new claim conflicts with an earlier one (numbers, years, "I have / never"). Both quotes are shown side by side. Needs speech analysis. |
 | Speech latency | A long pause before answering, relative to speaking pace. Needs speech analysis. |
 
-AI DETECTED needs the combined reading score to stay high for 4 continuous seconds. FALSE needs a contradiction or stress cluster together with at least one visual signal. With speech off, the two speech signals are disabled (the Why? panel says so) and FALSE can only come from visual stress signals, such as darting together with a blink spike.
+POSSIBLE AI READING needs the combined reading score to stay high for 4 continuous seconds. POSSIBLE INCONSISTENCY needs a contradiction or stress cluster together with at least one visual signal. With speech off, the two speech signals are disabled (the Why? panel says so) and POSSIBLE INCONSISTENCY can only come from visual stress signals, such as darting together with a blink spike.
 
 **Confidence.** The signals fuse into a 0-100 confidence, smoothed with an exponential filter (alpha 0.2). Bands are Green 0-39 (Normal), Yellow 40-69 (Suspicious) and Red 70-100 (Alert). A snapshot and alert fire only when smoothed confidence is strictly above 75, at least two independent signal categories agree (including a visual one), and 10 seconds have passed since the last one. One function, `shouldSnapshot` in `src/fusion/alertGate.ts`, makes that decision. The **Why?** panel shows each signal's points. All weights and thresholds live in `src/fusion/config.ts`, and pressing **D** opens sliders to tune them live. The gauge describes the current moment. It is not a rating of the person.
 
-**Evidence and report.** Each alert saves an annotated frame (red iris rings and gaze vectors, timestamp, confidence), the contributing signals, a transcript excerpt and plain-English reasons. Data is kept in memory and IndexedDB on your device. At most 50 images are kept. **End session + report** builds a PDF with jsPDF:
+**Evidence and report.** Each alert saves an annotated frame (red iris rings and gaze vectors, timestamp, confidence), the contributing signals, a transcript excerpt and plain-English reasons. It also saves an **eye close-up** cropped from the full-resolution frame, and up to five tiny eye crops from about 4 s before to about 4 s after the moment (the "before / during / after" strip). If no face landmarks are available, the event is stored without a close-up. During a session the app also logs gaze angles about 5 times a second for the gaze summary. Data is kept in memory and IndexedDB on your device. At most 50 images are kept, and the close-up counts as one of them. **End session + report** builds a PDF with jsPDF:
 
 - a cover with case ID, date, duration and source,
 - a **session observation summary**: the number of flagged moments, time spent in each confidence band, and the signals involved. It deliberately gives no single score, grade or verdict,
+- a **gaze summary** page: time and share in each direction (left, right, center, up, down, away, in the subject's own left and right), the total time gaze was directed away from the camera, the session eye-contact ratio next to the subject's own calibration baseline, and a scatter plot of gaze angles with flagged moments in red. It describes direction only and gives no score,
 - a confidence timeline with flagged moments marked,
-- one page per event with the annotated photo, exact confidence, time, signals and a plain-English reason,
+- one page per event with the annotated photo, the eye close-up beside it with a caption (time, confidence, gaze direction, reason), the before / during / after strip when it exists, exact confidence, signals and a plain-English reason,
 - a methodology and limitations page.
 
 It is designed to work offline once the report code has loaded (not yet verified in a browser), which happens in the background as soon as a session begins (see Limitations). **Wipe session data** clears memory and IndexedDB, and returns to setup with consent and the speech choice reset.
@@ -99,7 +100,7 @@ Seven feature specs, each with EARS-style acceptance criteria, a design and a ta
 |---|---|
 | `capture` | Defined source handling, error states, the 30 to 15 FPS rule (33 ms and 20 ms hysteresis) and face locking. Became `src/capture`, with pure `fpsGovernor.ts` and `faceSelect.ts` tests. |
 | `tracking` | Defined the features, the 10 s baseline and "no scores while calibrating". Became `src/tracking`. |
-| `detection-engine` | Defined each signal, the 4 s sustain rule, the FALSE coincidence rule and degraded speech modes. Became `src/detectors` and `src/speech`. |
+| `detection-engine` | Defined each signal, the 4 s sustain rule, the POSSIBLE INCONSISTENCY coincidence rule and degraded speech modes. Became `src/detectors` and `src/speech`. |
 | `confidence-gauge` | Defined fusion, smoothing, bands, the strict 75% gate, the 10 s cooldown and the Why? and debug panels. Became `src/fusion` and the gauge UI. |
 | `evidence-capture` | Defined the event record, the 50-image cap (drop the lowest-confidence oldest image) and wipe. Became `src/evidence`. |
 | `pdf-report` | Defined the page list, the session observation summary (counts, time in each band, signals involved, no single score) and the empty-session case. Became `src/report`. It originally specified a Candidate Trust Score, which was replaced, and the spec now says so. |
@@ -158,11 +159,12 @@ src/
 
 ## Privacy and network
 
-- **Video and eye tracking stay in the browser.** Video frames, photos, the timeline and reports stay on the device. Session data lives in IndexedDB until you wipe it.
+- **Video and eye tracking stay in the browser.** Video and eye-tracking analysis run entirely in your browser, and nothing is uploaded. Video frames, the timeline and reports stay on the device. Session data lives in IndexedDB until you wipe it.
+- **Evidence stays on this device only.** Photos, eye images, transcript excerpts and reports are stored on this device only, and are removed by **Wipe session data** along with everything else. That covers the eye close-ups, the strip crops, the gaze log and the transcript excerpt and conflicting quotes saved with each flagged event. The Landing and Setup screens and the PDF say so too.
 - **The model loads from the same origin.** The model and WASM come from `public/models`. `npm run check:network` blocks network APIs in `src/` outside `src/tracking/modelLoader.ts`.
 - **Speech analysis is optional and off by default.** It is an unchecked checkbox on the setup screen, chosen per session. It is held in memory only (never saved), is locked once a session starts, and is reset to off when you wipe the session.
   - **When it is off:** Fovea never creates a speech recognizer and never asks for the microphone (the webcam is requested for video only). The app runs on visual signals alone and shows "SPEECH: OFF (VISUAL SIGNALS ONLY)". The two speech signals are shown as disabled.
-  - **When it is on:** Chrome and Edge send microphone audio to their own speech service for transcription. Fovea does not control that service. This is the one place audio leaves the device, and the app shows a privacy note while it is listening. Pausing the session stops recognition.
+  - **When it is on:** Chrome and Edge may send microphone audio to their own speech service for transcription. Fovea does not control that service. This is the one place audio may leave the device, and the app shows a privacy note while it is listening. Pausing the session stops recognition. The webcam stream itself never carries audio: the browser's speech recognition opens its own microphone capture, so the microphone permission prompt comes from that, after the session starts. Recognition uses your browser language, which the Setup screen says next to the checkbox.
   - **Demo mode never uses the microphone**, whatever the checkbox says.
 - **Camera and microphone permission** are requested by the browser. The setup screen shows their state.
 - **Screen capture and audio.** Zoom / Teams capture asks the browser for video only (`getDisplayMedia` with `audio: false`). The shared tab's audio is requested only when speech analysis is switched on, and even then Fovea does not analyze or record it: the video element is muted and the app only checks whether an audio track exists, to show the "NO TAB AUDIO" note. That request is not the microphone. With speech off, no "NO TAB AUDIO" note is shown, because no audio was requested.
@@ -209,11 +211,11 @@ The manual steps that would verify each row are in [docs/VERIFICATION.md](docs/V
 | Criterion | Status |
 |---|---|
 | Webcam and Zoom/Teams capture work end to end | Implemented. Not tested on real hardware or a real Zoom or Teams window. |
-| Reading a paragraph off a second monitor triggers AI DETECTED in about 10 s | Passes on synthetic gaze data (about 10 s after reading starts). Not tested on a real person. |
-| A scripted contradiction plus gaze darting triggers FALSE | Passes on synthetic data and in Demo Mode. Live, the contradiction part needs speech analysis to be switched on. |
+| Reading a paragraph off a second monitor triggers POSSIBLE AI READING in about 10 s | Passes on synthetic gaze data (about 10 s after reading starts). Not tested on a real person. |
+| A scripted contradiction plus gaze darting triggers POSSIBLE INCONSISTENCY | Passes on synthetic data and in Demo Mode. Live, the contradiction part needs speech analysis to be switched on. |
 | No snapshot below 75% smoothed confidence | Enforced in one function and covered by unit and invariant tests. |
 | The PDF contains a timeline, annotated photos with exact %, and plain-English reasons | Verified by tests of the PDF builder in Node. Not yet opened in a browser. Offline generation works once the PDF code has loaded, which the app starts when a session begins (see Limitations). The original criterion also listed a trust score. That was deliberately replaced by a session observation summary (counts, time in each band, signals involved), so no single score is shown. |
-| No network requests after the model files load (speech off) | Holds only with speech analysis off. The static guard passes, but this has not been checked in the browser Network tab. With speech analysis on, the browser's own speech service receives microphone audio. |
+| No network requests after the model files load (speech off) | Holds only with speech analysis off. The static guard passes, but this has not been checked in the browser Network tab. With speech analysis on, the browser's own speech service may receive microphone audio. |
 
 ## Limitations
 
@@ -224,10 +226,14 @@ The manual steps that would verify each row are in [docs/VERIFICATION.md](docs/V
 - Chrome shares audio only when a tab is shared. Window sharing has no audio, and with speech analysis on the app says so.
 - Pause keeps the camera on. Resuming clears the live engine state and the recent sample buffer, so claim history (for contradictions) and the alert cooldown restart after a pause. Pause is not available in demo mode.
 - **Offline PDF works only if the report code was downloaded first.** The PDF code is a separate file. The app starts downloading it in the background as soon as a session begins (when calibration starts, never on the Landing or Setup screens) and again when the browser comes back online. After that, ending a session needs no network. If a session was started with no network at all and the code never loaded, ending the session shows "REPORT BUILDER NOT LOADED" with a **Try again** button. Nothing is stopped or lost in that case: the live session stays as it was. This has not been tried in a browser. Steps to check it are in docs/VERIFICATION.md, section 5.
+- **Eye evidence is tested on synthetic data and in Node only.** The crop box, direction bins, the cap and the PDF text have unit tests. How well the close-up lines up with real eyes, the strip timing, and the PDF layout have not been looked at in a browser (docs/VERIFICATION.md, section 12). The direction labels depend on the sign of head pose and iris offset, which has not been checked on a real face, so left and right (and up and down) could be reversed. The direction bins other than "away" (the center zone size, and the dominant-axis rule) are reporting choices for this page and are not used by any detector.
+- The strip is best effort. The "after" crops come from timers, so they are missing if the session ends within 4 s of the event, if the app is paused, or if no face is found at that moment. With the 50-image cap, a session with more than 25 flagged events keeps close-ups for the highest-confidence ones only.
+- The gaze summary uses the fixed away limits (14 deg sideways, 12 deg up or down), the same ones behind the calibration eye-contact ratio. If you recalibrate in the middle of a session, the page compares against the most recent baseline.
+- **The video quality check is a simple pixel test, not a full quality model, and its numbers are starting values.** It averages a 256x144 capture down to a 64x36 grid and measures brightness, contrast and the variance of a Laplacian there, using the metrics together: a picture is "dark" when it is dim AND low in contrast (brightness below 20 and contrast below 25) or flat (contrast below 4), and "blurry" when its sharpness is low (below 4) AND low for its contrast (below 0.006 of contrast squared). A state starts after 1.5 s of continuous bad samples (at least 3), ends after 1 s of continuous good ones (at least 2), and is only left through wider limits, so noise around a limit does not flicker it. The aim is no notice in normal use, so the check is deliberately slow and conservative. It has been tested on synthetic pictures only and has not been tried on a real webcam. It catches a heavy defocus or a flat or black picture, not a mild blur. A very soft, clean, dim picture is the plausible case closest to a false notice. A frozen picture (for example a minimized shared window that stops updating) is still sharp, so it is not caught. A white-out is reported as "too dark". Seconds with an unusable picture are kept in the timeline at 0%, so the band times count them as Normal, and the report cover says so. In a development build the raw numbers are logged to the console (`[quality]`, and `window.__foveaQuality`) so the limits can be tuned on real hardware. Steps are in docs/VERIFICATION.md, section 14, and the limit values are at the top of `src/capture/frameQuality.ts`.
 - Tested against Chrome and Edge desktop only. Other browsers get a compatibility notice.
 - The first-load budget (under 3 s) has **not been measured in a browser**. From the production build output:
-  - **First page load:** about 133.5 kB transferred (JS 80.6 kB gzipped, CSS 4.4 kB gzipped, three font files 48 kB). The built `index.html` references only the main script and stylesheet, and the main script reaches the PDF code and MediaPipe only through dynamic imports.
-  - **Lazy-loaded, not part of it:** MediaPipe (41 kB gzipped) loads when you press Start. The PDF code (122 kB gzipped plus its optional chunks) is fetched in the background when calibration starts, so it is ready before you end the session.
+  - **First page load:** about 138.8 kB transferred (JS 85.7 kB gzipped, CSS 4.4 kB gzipped, three font files 48 kB). The built `index.html` references only the main script and stylesheet, and the main script reaches the PDF code and MediaPipe only through dynamic imports.
+  - **Lazy-loaded, not part of it:** MediaPipe (41 kB gzipped) loads when you press Start. The PDF code (125 kB gzipped plus its optional chunks) is fetched in the background when calibration starts, so it is ready before you end the session.
   - **Model files:** the face model and WASM are about 15 MB uncompressed (3.7 MB model plus an 11 MB WASM file) and also load at Start. So time to first tracking depends on the connection and on whether the host compresses WASM.
   - **To measure it:** run `npm run build && npm run preview`, then use DevTools Lighthouse or Performance with network throttling.
 - The UI screens have type-check and build coverage only. There are no component or end-to-end tests, and nothing has been run in a real browser.

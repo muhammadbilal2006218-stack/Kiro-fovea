@@ -1,8 +1,13 @@
 import { jsPDF } from 'jspdf';
+import { DEFAULT_OFFSCREEN } from '../detectors/dwell';
+import type { Baseline } from '../detectors/types';
 import { formatClock } from '../evidence/annotate';
+import { describeGaze, type GazeDirection, type GazePoint } from '../evidence/gazeLog';
+import { ALERT_LABEL, PRIVACY_LOCAL, PRIVACY_SPEECH, PRIVACY_STORAGE } from '../evidence/labels';
 import type { EvidenceEvent, TimelinePoint } from '../evidence/types';
 import { WEIGHTED_IDS } from '../fusion/fuse';
 import { colors } from '../theme/tokens';
+import { shapeGazeData, thinPlot } from './gazeSummary';
 import { bandRangeLabel, SIGNAL_LABEL, summarize, type BandName } from './observationSummary';
 import { TIMELINE_ASPECT } from './timelineChart';
 
@@ -15,6 +20,46 @@ export interface ReportData {
   timeline: TimelinePoint[];
   degraded: string[];
   cfg: { alertThreshold: number; cooldownMs: number; alpha: number; aiSustainMs: number };
+  /** Downsampled gaze log for the gaze summary page. Missing or empty means no gaze data was recorded. */
+  gaze?: GazePoint[];
+  /** The subject's calibration baseline, for the eye-contact comparison. */
+  baseline?: Baseline | null;
+  /** The speech choice, shown on its own line on the cover. Missing means it was not recorded. */
+  speech?: 'enabled' | 'not-enabled' | 'demo';
+  /**
+   * Stretches where the picture was too dark or too blurry, in session milliseconds. An empty array means the
+   * check ran and found none. Missing means it was not recorded (a session stored by an older version).
+   */
+  quality?: Array<{ kind: 'dark' | 'blurry'; startMs: number; endMs: number }>;
+}
+
+/** Seconds of unusable video by kind, rounded. Pure, so the cover line can be tested without a PDF. */
+export function qualityTotals(quality: NonNullable<ReportData['quality']>): { darkS: number; blurryS: number } {
+  const secs = (kind: 'dark' | 'blurry') =>
+    Math.round(quality.filter((q) => q.kind === kind).reduce((n, q) => n + Math.max(0, q.endMs - q.startMs), 0) / 1000);
+  return { darkS: secs('dark'), blurryS: secs('blurry') };
+}
+
+/** The cover line about picture quality. Hedged: it says what the check judged, not why. */
+export function qualityLine(quality: ReportData['quality'], demo = false): string {
+  if (demo) return 'Video quality: not checked (demo mode uses simulated video)';
+  if (!quality) return 'Video quality: not recorded for this session';
+  const { darkS, blurryS } = qualityTotals(quality);
+  const parts = [darkS > 0 ? `${darkS} s (dark)` : '', blurryS > 0 ? `${blurryS} s (blurry)` : ''].filter(Boolean);
+  if (parts.length === 0) return 'No video quality problems recorded';
+  return `Video quality: unusable for ${parts.join(' / ')}`;
+}
+
+export const QUALITY_NOTE =
+  'The picture looked too dark or too blurry to analyze in these periods. No signals were analyzed, no moments were flagged, and the timeline shows them at 0%, so the band times count them as Normal.';
+
+export interface StripAsset {
+  /** Milliseconds relative to the flagged moment, negative before. */
+  offsetMs: number;
+  slot: 'BEFORE' | 'DURING' | 'AFTER';
+  dataUrl: string;
+  width: number;
+  height: number;
 }
 
 export interface ReportAssets {
@@ -22,7 +67,24 @@ export interface ReportAssets {
   timelinePng: string | null;
   /** JPEG data URLs of annotated evidence frames, keyed by event id. */
   images: Record<string, string>;
+  /** JPEG data URLs of the eye close-ups, keyed by event id. */
+  eyeImages?: Record<string, string>;
+  /** Before / during / after eye crops, keyed by event id, oldest first. */
+  strips?: Record<string, StripAsset[]>;
 }
+
+export const EYE_IMAGE_NOTE = 'Eye images stay on this device only and are removed by Wipe session data.';
+
+const DIRECTION_LABEL: Record<GazeDirection, string> = {
+  left: 'LEFT',
+  right: 'RIGHT',
+  center: 'CENTER',
+  up: 'UP',
+  down: 'DOWN',
+  away: 'AWAY',
+};
+/** The plot draws at most this many points. Flagged points are always kept. */
+const MAX_PLOT_POINTS = 1500;
 
 export const DISCLAIMER = [
   'These are probabilistic behavioral indicators. They are not proof of deception or cheating.',
@@ -30,7 +92,13 @@ export const DISCLAIMER = [
   'This report is meant to support a human reviewer and must never replace one.',
 ];
 
-const TYPE_LABEL = { AI_DETECTED: 'AI DETECTED', FALSE: 'FALSE' } as const;
+const TYPE_LABEL = ALERT_LABEL;
+const SPEECH_LINE = {
+  enabled: 'Speech analysis: enabled',
+  'not-enabled': 'Speech analysis: not enabled (by choice)',
+  demo: 'Speech analysis: not used (demo mode)',
+  unknown: 'Speech analysis: not recorded for this session',
+} as const;
 const BAND_COLOR: Record<BandName, string> = {
   NORMAL: colors.phosphor,
   SUSPICIOUS: colors.amber,
@@ -107,10 +175,10 @@ export function buildReport(data: ReportData, assets: ReportAssets): { blob: Blo
   const summary = summarize(data.timeline, data.events, data.durationMs);
 
   // 1. Cover
-  paintPage('FORENSIC DOSSIER');
+  paintPage('GAZE OBSERVATION REPORT');
   y = 50;
-  write('REAL-TIME GAZE FORENSICS', { size: 11, color: colors['phosphor-dim'], bold: true, gap: 3 });
-  write('INTERVIEW INTEGRITY DOSSIER', { size: 24, color: colors.phosphor, bold: true, gap: 8 });
+  write('REAL-TIME GAZE OBSERVATION', { size: 11, color: colors['phosphor-dim'], bold: true, gap: 3 });
+  write('INTERVIEW OBSERVATION SUMMARY', { size: 24, color: colors.phosphor, bold: true, gap: 8 });
   rule();
   const row = (k: string, v: string) => {
     write(k, { size: 9, color: colors['phosphor-dim'], gap: 0 });
@@ -121,7 +189,13 @@ export function buildReport(data: ReportData, assets: ReportAssets): { blob: Blo
   row('SESSION DURATION', formatClock(data.durationMs));
   row('INPUT SOURCE', data.source);
   row('FLAGGED EVENTS', String(data.events.length));
-  row('DEGRADED MODES', data.degraded.length ? data.degraded.join('; ') : 'None recorded');
+  write(SPEECH_LINE[data.speech ?? 'unknown'], { size: 12, gap: 4 });
+  const qLine = qualityLine(data.quality, data.speech === 'demo');
+  write(qLine, { size: 12, gap: qLine.startsWith('Video quality: unusable') ? 1 : 4 });
+  if (qLine.startsWith('Video quality: unusable')) write(QUALITY_NOTE, { size: 8, color: colors['phosphor-dim'], gap: 4 });
+  // Leaving speech off is a choice. Sessions stored by an older version listed it as a degraded mode, so drop that entry.
+  const degraded = data.degraded.filter((d) => !d.startsWith('Speech analysis off'));
+  row('DEGRADED MODES', degraded.length ? degraded.join('; ') : 'None recorded');
   y += 6;
   write('DISCLAIMER', { size: 9, color: colors.crimson, bold: true });
   DISCLAIMER.forEach((d) => write(d, { size: 9 }));
@@ -138,8 +212,8 @@ export function buildReport(data: ReportData, assets: ReportAssets): { blob: Blo
   write('FLAGGED MOMENTS', { size: 11, color: colors.phosphor, bold: true, gap: 3 });
   write(`${summary.flaggedCount} flagged ${summary.flaggedCount === 1 ? 'moment' : 'moments'} in this session.`, { size: 10, gap: 1 });
   if (summary.flaggedCount > 0) {
-    write(`AI DETECTED: ${summary.aiDetectedCount}`, { size: 9, gap: 1 });
-    write(`FALSE: ${summary.falseCount}`, { size: 9, gap: 1 });
+    write(`${ALERT_LABEL.AI_DETECTED}: ${summary.aiDetectedCount}`, { size: 9, gap: 1 });
+    write(`${ALERT_LABEL.FALSE}: ${summary.falseCount}`, { size: 9, gap: 1 });
   }
   y += 4;
 
@@ -194,6 +268,117 @@ export function buildReport(data: ReportData, assets: ReportAssets): { blob: Blo
     });
   }
 
+  // 2b. Gaze summary: where the gaze was directed. Descriptive only, with no score or verdict.
+  paintPage('GAZE SUMMARY');
+  write('GAZE SUMMARY', { size: 18, color: colors.phosphor, bold: true, gap: 4 });
+  write(
+    "This page describes where the subject's gaze was directed. It describes direction only and does not show what the subject was thinking or why.",
+    { size: 9, color: colors['phosphor-dim'], gap: 3 },
+  );
+  write(
+    "Left and right are the subject's own left and right, not the left and right of the camera image. Up and down are as the subject sees them.",
+    { size: 8, color: colors['phosphor-dim'], gap: 5 },
+  );
+  rule();
+  const gz = shapeGazeData(data.gaze ?? [], data.events, data.baseline ?? null);
+  if (!gz.hasData) {
+    write('No gaze data was recorded in this session.', { size: 10, color: colors.amber });
+  } else {
+    write('DIRECTION BREAKDOWN', { size: 11, color: colors.phosphor, bold: true, gap: 3 });
+    for (const b of gz.bins) {
+      if (y + 6 > BOTTOM) paintPage('CONTINUED');
+      const rowY = y;
+      write(
+        `${DIRECTION_LABEL[b.direction].padEnd(7)} ${formatClock(b.ms).padStart(8)}  ${(b.fraction * 100).toFixed(0).padStart(3)}%`,
+        { size: 9, gap: 1.5 },
+      );
+      if (b.fraction > 0) {
+        doc.setFillColor(b.direction === 'away' ? colors.amber : colors.phosphor);
+        doc.rect(M + 52, rowY + 1, Math.max(0.5, 70 * b.fraction), 3, 'F');
+      }
+    }
+    y += 1;
+    write(
+      `Observed gaze time: ${formatClock(gz.observedMs)} of a ${formatClock(data.durationMs)} session. Calibration, pauses and moments with no face found are not counted.`,
+      { size: 8, color: colors['phosphor-dim'] },
+    );
+    y += 3;
+
+    write('AWAY FROM THE CAMERA', { size: 11, color: colors.phosphor, bold: true, gap: 3 });
+    write(
+      `Total time gaze was directed away from the camera: ${formatClock(gz.awayMs)} (${(gz.awayFraction * 100).toFixed(0)}% of observed gaze time).`,
+      { size: 10, gap: 2 },
+    );
+    write(`Eye-contact ratio, this session: ${(gz.eyeContactRatio ?? 0).toFixed(2)}`, { size: 9, gap: 1 });
+    write(
+      `Eye-contact ratio, this subject's own calibration baseline: ${gz.baselineEyeContactRatio === null ? 'not recorded' : gz.baselineEyeContactRatio.toFixed(2)}`,
+      { size: 9, gap: 2 },
+    );
+    write(
+      `Eye-contact ratio is the share of observed time when gaze was not directed away. Away means more than ${DEFAULT_OFFSCREEN.minH} deg sideways or ${DEFAULT_OFFSCREEN.minV} deg up or down from straight ahead, the same limits used for the calibration ratio. A difference between the two numbers is a description, not a finding. Reading notes, thinking and looking at another screen are all ordinary behavior.`,
+      { size: 8, color: colors['phosphor-dim'] },
+    );
+    y += 4;
+
+    // Scatter plot of gaze angles, drawn with jsPDF shapes so it needs no canvas.
+    const PW = 84;
+    const PH = 62;
+    if (y + PH + 16 > BOTTOM) paintPage('CONTINUED');
+    write('GAZE POSITION OVER THE SESSION', { size: 11, color: colors.phosphor, bold: true, gap: 3 });
+    const top = y;
+    const px = M;
+    const py = top + 4;
+    const maxAh = gz.plot.reduce((m, p) => Math.max(m, Math.abs(p.ah)), 0);
+    const maxAv = gz.plot.reduce((m, p) => Math.max(m, Math.abs(p.av)), 0);
+    const xr = Math.min(90, Math.max(20, Math.ceil(maxAh / 10) * 10));
+    const yr = Math.min(60, Math.max(15, Math.ceil(maxAv / 5) * 5));
+    const clamp1 = (v: number) => Math.max(-1, Math.min(1, v));
+    // Subject's right is on the right of the plot, and ah > 0 is the subject's left, so x runs against ah.
+    const X = (ah: number) => px + PW / 2 - clamp1(ah / xr) * (PW / 2);
+    const Y = (av: number) => py + PH / 2 + clamp1(av / yr) * (PH / 2);
+
+    doc.setFillColor(colors.panel);
+    doc.rect(px, py, PW, PH, 'F');
+    doc.setDrawColor(colors['phosphor-dim']);
+    doc.setLineWidth(0.2);
+    doc.rect(px, py, PW, PH, 'S');
+    doc.line(px + PW / 2, py, px + PW / 2, py + PH);
+    doc.line(px, py + PH / 2, px + PW, py + PH / 2);
+    doc.setLineDashPattern([1.5, 1.5], 0);
+    doc.rect(X(DEFAULT_OFFSCREEN.minH), Y(-DEFAULT_OFFSCREEN.minV), X(-DEFAULT_OFFSCREEN.minH) - X(DEFAULT_OFFSCREEN.minH), Y(DEFAULT_OFFSCREEN.minV) - Y(-DEFAULT_OFFSCREEN.minV), 'S');
+    doc.setLineDashPattern([], 0);
+
+    const drawn = thinPlot(gz.plot, MAX_PLOT_POINTS);
+    doc.setFillColor(colors.phosphor);
+    for (const p of drawn) if (!p.flagged) doc.circle(X(p.ah), Y(p.av), 0.45, 'F');
+    doc.setFillColor(colors.crimson);
+    for (const p of drawn) if (p.flagged) doc.circle(X(p.ah), Y(p.av), 0.8, 'F');
+
+    doc.setFont('courier', 'normal');
+    doc.setFontSize(7);
+    doc.setTextColor(colors['phosphor-dim']);
+    doc.text('UP', px + PW / 2, top + 2.5, { align: 'center' });
+    doc.text("SUBJECT'S LEFT", px, py + PH + 3.5);
+    doc.text('DOWN', px + PW / 2, py + PH + 3.5, { align: 'center' });
+    doc.text("SUBJECT'S RIGHT", px + PW, py + PH + 3.5, { align: 'right' });
+
+    const colX = M + PW + 8;
+    const colW = CW - PW - 8;
+    y = py + 1;
+    write(`Each dot is one gaze sample, about 5 per second (${drawn.length} of ${gz.points} drawn).`, { size: 8, x: colX, maxW: colW, gap: 2 });
+    write('Red dots are samples from about 1.5 s before to 0.5 s after a flagged moment.', { size: 8, x: colX, maxW: colW, gap: 2 });
+    write(
+      `The dashed box marks the away limits (${DEFAULT_OFFSCREEN.minH} deg sideways, ${DEFAULT_OFFSCREEN.minV} deg up or down).`,
+      { size: 8, x: colX, maxW: colW, gap: 2 },
+    );
+    write(`The axes reach ${xr} deg sideways and ${yr} deg up or down, as combined head and iris direction.`, {
+      size: 8,
+      x: colX,
+      maxW: colW,
+    });
+    y = Math.max(y, py + PH + 8);
+  }
+
   // 3. Timeline
   paintPage('CONFIDENCE TIMELINE');
   write('SESSION TIMELINE', { size: 18, color: colors.phosphor, bold: true, gap: 4 });
@@ -226,17 +411,87 @@ export function buildReport(data: ReportData, assets: ReportAssets): { blob: Blo
     });
 
     const img = assets.images[e.id];
-    if (img && e.imageSize) {
-      const wMm = Math.min(CW, 120);
-      const hMm = (wMm * e.imageSize[1]) / e.imageSize[0];
-      doc.addImage(img, img.startsWith('data:image/png') ? 'PNG' : 'JPEG', M, y, wMm, hMm);
-      y += hMm + 4;
+    const eye = assets.eyeImages?.[e.id];
+    const photo = img && e.imageSize ? { url: img, size: e.imageSize } : null;
+    const close = eye && e.eyeImageSize ? { url: eye, size: e.eyeImageSize } : null;
+    const fmt = (url: string) => (url.startsWith('data:image/png') ? 'PNG' : 'JPEG');
+    const strip = (assets.strips?.[e.id] ?? []).slice().sort((a, b) => a.offsetMs - b.offsetMs);
+
+    // Caption for the close-up: time, confidence, gaze direction and the first plain-English reason.
+    const caption = (x: number, maxW: number) => {
+      const gazeText = e.gaze ? describeGaze(e.gaze.direction, e.gaze.ah, e.gaze.av, data.baseline ?? null) : null;
+      write('EYE REGION AT THE FLAGGED MOMENT', { size: 8, color: colors.phosphor, bold: true, x, maxW, gap: 1 });
+      write(`T+${formatClock(e.tMs)}  CONFIDENCE ${e.confidence.toFixed(1)}%`, { size: 8, x, maxW, gap: 1 });
+      write(`GAZE: ${gazeText ?? 'not recorded for this event'}`, { size: 8, x, maxW, gap: 1 });
+      write(`REASON: ${e.explanation[0] ?? 'See the signals below.'}`, { size: 8, x, maxW, gap: 1 });
+    };
+
+    if (photo && close) {
+      // Full photo on the left, eye close-up and its caption beside it.
+      const top = y;
+      const photoW = 98;
+      const photoH = (photoW * photo.size[1]) / photo.size[0];
+      doc.addImage(photo.url, fmt(photo.url), M, top, photoW, photoH);
+      const colX = M + photoW + 4;
+      const colW = CW - photoW - 4;
+      const closeH = (colW * close.size[1]) / close.size[0];
+      doc.addImage(close.url, fmt(close.url), colX, top, colW, closeH);
+      y = top + closeH + 2;
+      caption(colX, colW);
+      y = Math.max(y, top + photoH) + 4;
     } else {
-      write('Annotated photo not available for this event (capture failed or the image cap was reached).', {
-        size: 9,
+      if (photo) {
+        const wMm = Math.min(CW, 120);
+        const hMm = (wMm * photo.size[1]) / photo.size[0];
+        doc.addImage(photo.url, fmt(photo.url), M, y, wMm, hMm);
+        y += hMm + 4;
+      } else {
+        write('Annotated photo not available for this event (capture failed or the image cap was reached).', {
+          size: 9,
+          color: colors.amber,
+          gap: 4,
+        });
+      }
+      if (close) {
+        const wMm = Math.min(CW, 100);
+        const hMm = (wMm * close.size[1]) / close.size[0];
+        if (y + hMm + 24 > BOTTOM) paintPage('CONTINUED');
+        doc.addImage(close.url, fmt(close.url), M, y, wMm, hMm);
+        y += hMm + 2;
+        caption(M, CW);
+        y += 3;
+      }
+    }
+    if (!close) {
+      write('Eye close-up not available for this event (no face landmarks at that moment, or the image cap was reached).', {
+        size: 8,
         color: colors.amber,
-        gap: 4,
+        gap: 3,
       });
+    }
+
+    if (strip.length > 0) {
+      const gap = 3;
+      const cellW = (CW - 4 * gap) / 5;
+      const heights = strip.map((s) => (cellW * s.height) / s.width);
+      const rowH = Math.max(...heights);
+      if (y + rowH + 16 > BOTTOM) paintPage('CONTINUED');
+      write('BEFORE / DURING / AFTER (eye region, about 2 s apart)', { size: 9, color: colors.phosphor, bold: true, gap: 2 });
+      const rowY = y;
+      strip.forEach((s, i) => {
+        const sx = M + i * (cellW + gap);
+        doc.addImage(s.dataUrl, fmt(s.dataUrl), sx, rowY, cellW, heights[i]);
+        doc.setFont('courier', 'normal');
+        doc.setFontSize(7);
+        doc.setTextColor(s.slot === 'DURING' ? colors.crimson : colors['phosphor-dim']);
+        const label =
+          s.slot === 'DURING' ? 'DURING' : `${s.offsetMs < 0 ? '-' : '+'}${(Math.abs(s.offsetMs) / 1000).toFixed(1)} s ${s.slot}`;
+        doc.text(label, sx, rowY + rowH + 3);
+      });
+      y = rowY + rowH + 6;
+    }
+    if (close || strip.length > 0) {
+      write(EYE_IMAGE_NOTE, { size: 8, color: colors['phosphor-dim'], gap: 3 });
     }
 
     write('WHY IT WAS FLAGGED', { size: 11, color: colors.phosphor, bold: true, gap: 2 });
@@ -269,11 +524,14 @@ export function buildReport(data: ReportData, assets: ReportAssets): { blob: Blo
   const method = [
     'Fovea runs in the browser. Video is analyzed on this device with the MediaPipe FaceLandmarker (face and iris landmarks).',
     'For the first 10 seconds the tool measures the subject\'s own blink rate, gaze spread and speech pace. Every later threshold is relative to that personal baseline.',
-    'Reading indicators: repeated left-to-right drifts ended by a quick return sweep, gaze fixed away from the camera for over 2.5 s, reduced eye contact versus baseline, and very regular sweep timing. AI DETECTED needs the combined reading score to stay high for ' +
+    'Reading indicators: repeated left-to-right drifts ended by a quick return sweep, gaze fixed away from the camera for over 2.5 s, reduced eye contact versus baseline, and very regular sweep timing. A possible-AI-reading flag needs the combined reading score to stay high for ' +
       `${(data.cfg.aiSustainMs / 1000).toFixed(0)} continuous seconds.`,
-    'Stress indicators: fast gaze darting without a reading rhythm, blink rate more than 2 standard deviations above baseline, long pauses before answering, and statements that conflict with earlier ones. FALSE needs a contradiction or stress cluster together with at least one visual signal.',
+    'Stress indicators: fast gaze darting without a reading rhythm, blink rate more than 2 standard deviations above baseline, long pauses before answering, and statements that conflict with earlier ones. A possible-inconsistency flag needs a contradiction or stress cluster together with at least one visual signal.',
     `Signals are fused into a 0-100 confidence, smoothed (alpha ${data.cfg.alpha}). An event is recorded only when smoothed confidence is above ${data.cfg.alertThreshold}%, at least two independent signal categories agree, and ${(data.cfg.cooldownMs / 1000).toFixed(0)} s have passed since the last event.`,
   ];
+  method.push(
+    'Gaze summary and eye images: gaze direction comes from the same combined head and iris angle used elsewhere in this report. The direction bins describe where the gaze was pointed and do not show intent. A flagged moment may include a close-up of the eye region and a few small crops from about 2 s before to about 4 s after it. They show the eye region at those moments and can be missing, for example when no face was found.',
+  );
   method.forEach((p) => write(p, { size: 9, gap: 3 }));
   y += 3;
   write('LIMITATIONS', { size: 14, color: colors.phosphor, bold: true, gap: 3 });
@@ -287,10 +545,15 @@ export function buildReport(data: ReportData, assets: ReportAssets): { blob: Blo
   y += 3;
   write('RESPONSIBLE USE', { size: 14, color: colors.crimson, bold: true, gap: 3 });
   DISCLAIMER.forEach((d) => write(d, { size: 9, gap: 2 }));
-  write('All participants must be informed of and agree to monitoring. No video or report data was uploaded by this tool.', {
-    size: 9,
-    color: colors['phosphor-dim'],
-  });
+  write('All participants must be informed of and agree to monitoring.', { size: 9, color: colors['phosphor-dim'], gap: 2 });
+
+  // 6. Privacy and data handling, on its own page so the methodology page stays readable.
+  paintPage('PRIVACY');
+  write('PRIVACY AND DATA HANDLING', { size: 18, color: colors.phosphor, bold: true, gap: 4 });
+  write(`${PRIVACY_LOCAL} No video or report data was uploaded by this tool.`, { size: 10, gap: 3 });
+  write(PRIVACY_SPEECH, { size: 10, gap: 3 });
+  write(PRIVACY_STORAGE, { size: 10, gap: 3 });
+  write(EYE_IMAGE_NOTE, { size: 10 });
 
   // Footer on every page
   const pages = doc.getNumberOfPages();

@@ -4,6 +4,19 @@ import { AlertAudio } from './audio/alertAudio';
 import { detectCompat } from './capture/compat';
 import { startFrameLoop, type FrameLoopOptions, type LoopStats } from './capture/frameLoop';
 import {
+  applyQualityEvents,
+  classifyQuality,
+  formatQualityRow,
+  measureSample,
+  QUALITY_CONFIG,
+  QualityTracker,
+  qualityDebugRow,
+  trimHistory,
+  type Quality,
+  type QualityDebugRow,
+  type QualityEvent,
+} from './capture/frameQuality';
+import {
   CaptureError,
   listCameras,
   requestCameraAccess,
@@ -23,11 +36,16 @@ import { DEMO_H, DEMO_W } from './demo/synthFace';
 import type { Contradiction } from './detectors/claims';
 import { annotateFrame } from './evidence/annotate';
 import { blobToDataUrl } from './evidence/blobs';
+import { captureEyeCloseup, type FrameSource } from './evidence/eyeCrop';
 import { explain } from './evidence/explain';
+import { classifyGaze, GAZE_LOG_INTERVAL_MS } from './evidence/gazeLog';
+import { ALERT_LABEL, PRIVACY_LOCAL, PRIVACY_SPEECH_ON, PRIVACY_STORAGE } from './evidence/labels';
 import { SessionStore } from './evidence/store';
+import { StripRing, type LatestFrame, type StripFrame } from './evidence/strip';
 import type { EvidenceEvent } from './evidence/types';
 import { getConfig } from './fusion/configStore';
 import { Engine, type AlertEvent, type AlertType, type EngineState } from './fusion/engine';
+import type { StripAsset } from './report/buildReport';
 import { loadReport, preloadReport } from './report/loadReport';
 import { drawTimeline } from './report/timelineChart';
 import { SpeechListener, type SpeechStatus } from './speech/recognizer';
@@ -44,7 +62,7 @@ import { EventTimeline } from './ui/EventTimeline';
 import { Gauge } from './ui/Gauge';
 import { IrisScope } from './ui/IrisScope';
 import { LandingScreen } from './ui/LandingScreen';
-import { CompatNotice, ErrorState, InfoNote } from './ui/Notices';
+import { CompatNotice, ErrorState, InfoNote, QualityNotice, qualityAnnouncement } from './ui/Notices';
 import { ReportPreview } from './ui/ReportPreview';
 import { SessionTimer, type RunState } from './ui/SessionTimer';
 import { SetupScreen, type SetupSource } from './ui/SetupScreen';
@@ -62,7 +80,7 @@ const SOURCE_LABEL: Record<SourceKind, string> = { webcam: 'Local webcam', scree
 const DEMO_SOURCE = 'Demo scenario (simulated data)';
 
 const SCREEN_TITLE: Record<Screen, string> = {
-  landing: 'Fovea | Real-Time Gaze Forensics',
+  landing: 'Fovea | Real-Time Gaze Observation',
   setup: 'Setup | Fovea',
   calibration: 'Calibrating baseline | Fovea',
   dashboard: 'Dashboard | Fovea',
@@ -100,6 +118,8 @@ export default function App() {
   // Single-character shortcuts can be switched off (WCAG 2.1.4).
   const [shortcutsOn, setShortcutsOn] = useState(true);
   const [announcement, setAnnouncement] = useState('');
+  // Picture quality (debounced): 'ok', or 'dark' / 'blurry' while the video is unusable.
+  const [quality, setQuality] = useState<Quality>('ok');
   // Opt-in speech analysis, chosen on the setup screen. Session state only (never persisted). Off by default.
   const [speechEnabled, setSpeechEnabled] = useState(false);
   const [stampAlert, setStampAlert] = useState<{ id: string; type: AlertType } | null>(null);
@@ -137,6 +157,14 @@ export default function App() {
   const endSessionRef = useRef<() => Promise<void>>(async () => {});
   const lastUiRef = useRef(0);
   const lastTimelineRef = useRef(-Infinity);
+  const lastGazeRef = useRef(-Infinity);
+  /** Short in-memory ring of tiny eye crops for the before / during / after strip. Never persisted. */
+  const stripRef = useRef(new StripRing());
+  const latestFrameRef = useRef<LatestFrame | null>(null);
+  /** Debounced picture-quality state. Read inside the frame loop, so it lives in a ref. */
+  const qualityRef = useRef(new QualityTracker());
+  const lastQualityRef = useRef(-Infinity);
+  const qualityCtxRef = useRef<CanvasRenderingContext2D | null>(null);
   const lastAlertRef = useRef<string | null>(null);
   const originRef = useRef<number | null>(null);
   const runIdRef = useRef(0);
@@ -216,7 +244,8 @@ export default function App() {
 
   // Announce confidence band changes politely, once the new band has held for a moment (no per-tick chatter).
   const band = engineState?.band;
-  const bandTracked = screen === 'dashboard' && !!engineState && !engineState.calibrating;
+  // Not while the picture is unusable: the gauge falls back to Normal then, and that must not talk over the notice.
+  const bandTracked = screen === 'dashboard' && !!engineState && !engineState.calibrating && quality === 'ok';
   useEffect(() => {
     if (!bandTracked || !band) {
       prevBandRef.current = null;
@@ -250,6 +279,21 @@ export default function App() {
     return () => window.removeEventListener('online', preloadReport);
   }, [screen]);
 
+  /** Write quality events into the session meta as intervals in session time. No-op before a session exists. */
+  const recordQuality = useCallback((events: QualityEvent[]) => {
+    const store = storeRef.current;
+    const origin = originRef.current;
+    if (events.length === 0 || !store.meta || origin === null) return;
+    void store.setMeta({ ...store.meta, quality: applyQualityEvents(store.meta.quality ?? [], events, origin) });
+  }, []);
+
+  /** Forget the quality state (pause, stop, new source). An open bad period is closed now and recorded. */
+  const resetQuality = useCallback(() => {
+    recordQuality(qualityRef.current.reset(performance.now()));
+    lastQualityRef.current = -Infinity;
+    setQuality('ok');
+  }, [recordQuality]);
+
   const stopSpeech = useCallback(() => {
     speechRef.current?.stop();
     speechRef.current = null;
@@ -278,7 +322,8 @@ export default function App() {
     if (videoRef.current) videoRef.current.srcObject = null;
     const c = overlayRef.current;
     c?.getContext('2d')?.clearRect(0, 0, c.width, c.height);
-  }, [stopSpeech]);
+    resetQuality();
+  }, [stopSpeech, resetQuality]);
 
   const stop = useCallback(() => {
     runIdRef.current++;
@@ -315,18 +360,113 @@ export default function App() {
     listener.start();
   }, []);
 
+  /**
+   * Per-frame bookkeeping for the gaze summary and the eye strip: remember the latest frame, store the
+   * baseline once, log gaze at about 5 Hz after calibration, and feed the strip ring. It must never throw,
+   * because it runs inside the frame loop.
+   */
+  const observe = useCallback((out: TrackOutput, frame: FrameSource, t: number, origin: number) => {
+    try {
+      latestFrameRef.current = { frame, landmarks: out.landmarks, wallMs: performance.now() };
+      const store = storeRef.current;
+      if (out.baseline) store.noteBaseline(out.baseline);
+      if (out.sample && out.baseline && t - lastGazeRef.current >= GAZE_LOG_INTERVAL_MS) {
+        lastGazeRef.current = t;
+        store.addGazePoint({ tMs: t - origin, ah: out.sample.ah, av: out.sample.av });
+      }
+      if (out.baseline) stripRef.current.maybeCapture(frame, out.landmarks, t - origin);
+    } catch {
+      /* the gaze log and strip are extras: never disturb tracking */
+    }
+  }, []);
+
+  /**
+   * Picture-quality check. About twice a second it draws the frame the loop already has onto a small detached
+   * canvas, averages that down to the 64x36 analysis grid and classifies it, using the current state so a state is
+   * only left through its wider exit limits. When the debounced state changes it updates the notice, announces once
+   * (politely), and records the bad period in the session meta. Nothing here may throw into the frame loop.
+   * In development it also logs the raw numbers ([quality] in the console, window.__foveaQuality) for tuning.
+   */
+  const checkQuality = useCallback(
+    (frame: HTMLCanvasElement, t: number) => {
+      if (t - lastQualityRef.current < QUALITY_CONFIG.sampleIntervalMs) return;
+      lastQualityRef.current = t;
+      try {
+        let ctx = qualityCtxRef.current;
+        const cw = QUALITY_CONFIG.captureWidth;
+        const ch = QUALITY_CONFIG.captureHeight;
+        if (!ctx) {
+          const c = document.createElement('canvas');
+          c.width = cw;
+          c.height = ch;
+          ctx = c.getContext('2d', { willReadFrequently: true });
+          if (!ctx) return;
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          qualityCtxRef.current = ctx;
+        }
+        ctx.drawImage(frame, 0, 0, cw, ch);
+        const m = measureSample(ctx.getImageData(0, 0, cw, ch).data, cw, ch);
+        const raw = classifyQuality(m, QUALITY_CONFIG, qualityRef.current.state);
+        const upd = qualityRef.current.push(raw, t);
+        if (import.meta.env.DEV) {
+          // Development only (removed from the production build): raw numbers to tune the limits on real hardware.
+          const row = qualityDebugRow(t, m, raw, upd.state);
+          console.debug('[quality]', formatQualityRow(row));
+          const w = window as unknown as { __foveaQuality?: QualityDebugRow[] };
+          w.__foveaQuality = trimHistory([...(w.__foveaQuality ?? []), row], QUALITY_CONFIG.debugHistory);
+        }
+        if (!upd.changed) return;
+
+        recordQuality(upd.events);
+        setQuality(upd.state);
+        setAnnouncement(qualityAnnouncement(upd.state));
+        if (upd.state !== 'ok' && upd.from === 'ok') {
+          // The video just became unusable. Drop what the engine and tracker built up so far, so black or blurry
+          // frames cannot add to an alert, and stop any evidence capture that is still pending.
+          engineRef.current.reset();
+          trackerRef.current.samples.length = 0;
+          stripRef.current.clear();
+          latestFrameRef.current = null;
+        } else if (upd.state === 'ok') {
+          // Recovered: clear once more and carry on. No recalibration.
+          trackerRef.current.samples.length = 0;
+        }
+      } catch {
+        /* a failed quality sample is skipped. It must never break the frame loop. */
+      }
+    },
+    [recordQuality],
+  );
+
   /** Grab and annotate the frame for an alert, then store the event. Never blocks the frame loop. */
   const captureEvidence = useCallback(
-    async (a: AlertEvent, out: TrackOutput, frameSource: HTMLVideoElement | HTMLCanvasElement, origin: number) => {
+    async (a: AlertEvent, out: TrackOutput, frameSource: FrameSource, origin: number) => {
       const tMs = a.tMs - origin;
-      const label = a.type === 'AI_DETECTED' ? 'AI DETECTED' : 'FALSE';
-      // annotateFrame reads the frame synchronously, so the photo matches the alert.
+      const label = ALERT_LABEL[a.type];
+      // All three grabs below read the frame synchronously in this same tick, before any await,
+      // so the photo, the close-up and the "during" crop all match the alert. Each one fails to null.
       const annotating = annotateFrame(frameSource, out.landmarks, out.sample, {
         label,
         confidence: a.confidence,
         tMs,
       }).catch(() => null);
+      const closing = captureEyeCloseup(frameSource, out.landmarks, out.sample).catch(() => null);
+      const during = stripRef.current.during(frameSource, out.landmarks);
+      let before: StripFrame[] = [];
+      try {
+        before = stripRef.current.before(tMs);
+      } catch {
+        before = [];
+      }
       const ann = await annotating;
+      const eye = await closing;
+      const duringFrame = await during;
+      const baseline = out.baseline;
+      const gaze = out.sample
+        ? { ah: out.sample.ah, av: out.sample.av, direction: classifyGaze(out.sample.ah, out.sample.av, baseline) }
+        : null;
+      const strip: StripFrame[] = [...before, ...(duringFrame ? [duringFrame] : [])];
       const ev: EvidenceEvent = {
         id: a.id,
         type: a.type,
@@ -340,9 +480,18 @@ export default function App() {
         explanation: explain({ type: a.type, signals: a.signals, contradiction: a.contradiction, manual: a.manual }),
         image: ann?.blob ?? null,
         imageSize: ann ? [ann.width, ann.height] : null,
+        eyeImage: eye?.blob ?? null,
+        eyeImageSize: eye ? [eye.width, eye.height] : null,
+        strip,
+        gaze,
       };
       await storeRef.current.addEvent(ev);
       setEventCount(storeRef.current.events.length);
+      // Fill the "after" crops later. They attach only if the event still holds its images.
+      stripRef.current.scheduleAfter(
+        () => latestFrameRef.current,
+        (f) => void storeRef.current.attachStripFrame(a.id, f),
+      );
     },
     [],
   );
@@ -364,7 +513,7 @@ export default function App() {
       try {
         const captured =
           source === 'webcam'
-            ? await startWebcam(camId, speechEnabledRef.current)
+            ? await startWebcam(camId)
             : await startScreenShare(speechEnabledRef.current);
         if (runId !== runIdRef.current) {
           stopStream(captured.stream);
@@ -412,6 +561,8 @@ export default function App() {
             source: SOURCE_LABEL[source],
             durationMs: 0,
             degraded: [],
+            speech: speechEnabledRef.current ? 'enabled' : 'not-enabled',
+            quality: [],
           });
           setSession('active');
         } else if (store.meta && !store.meta.source.includes(SOURCE_LABEL[source])) {
@@ -422,6 +573,7 @@ export default function App() {
         trackerRef.current.reset();
         engineRef.current.reset();
         lastTimelineRef.current = -Infinity;
+        lastGazeRef.current = -Infinity;
         startSpeech();
 
         const lm = landmarkerRef.current.lm;
@@ -429,9 +581,18 @@ export default function App() {
           video,
           onStats: setStats,
           process: (frame, t) => {
+            checkQuality(frame, t);
+            const bad = qualityRef.current.state !== 'ok';
             const result = lm.detectForVideo(frame, t);
             const tracker = trackerRef.current;
             const out = tracker.update(result, t, video.videoWidth / video.videoHeight);
+            if (bad) {
+              // While the picture is unusable, nothing it produces may be kept. Before calibration has finished
+              // the whole measurement restarts (so its 10 s only count good video). Afterwards the sample buffer
+              // is emptied every tick, the same way Resume does it, and the baseline is left alone.
+              if (out.baseline) tracker.samples.length = 0;
+              else tracker.reset();
+            }
             const es = engineRef.current.step({
               nowMs: t,
               samples: tracker.samples,
@@ -439,12 +600,15 @@ export default function App() {
               status: out.status,
             });
             const origin = originRef.current ?? t;
-            if (es.alert) {
+            // No gaze log, strip crops, photos, close-ups or alerts from a period of unusable video.
+            if (!bad) observe(out, video, t, origin);
+            if (es.alert && !bad) {
               const a = es.alert;
               setAlerts((prev) => [...prev, a]);
               void captureEvidence(a, out, video, origin);
             }
-            if (es.active && t - lastTimelineRef.current >= 1000) {
+            // The timeline stays gap-free: during a bad period (after calibration) it keeps a point per second.
+            if ((es.active || (bad && !!out.baseline)) && t - lastTimelineRef.current >= 1000) {
               lastTimelineRef.current = t;
               storeRef.current.addTimelinePoint({ tMs: t - origin, confidence: es.smoothed });
             }
@@ -474,7 +638,7 @@ export default function App() {
         setScreen(originRef.current !== null ? 'dashboard' : 'setup');
       }
     },
-    [teardown, startSpeech, captureEvidence],
+    [teardown, startSpeech, captureEvidence, observe, checkQuality],
   );
 
   /** Pause analysis. The camera and the calibrated baseline are kept, so resuming needs no recalibration. */
@@ -483,9 +647,10 @@ export default function App() {
     stopLoopRef.current?.();
     stopLoopRef.current = null;
     stopSpeech(); // do not keep sending microphone audio to the speech service while paused
+    resetQuality(); // the picture check restarts after Resume, and an open bad period is closed now
     setPaused(true);
     setAnnouncement('Analysis paused. The camera stays on.');
-  }, [phase, paused, demoOn, stopSpeech]);
+  }, [phase, paused, demoOn, stopSpeech, resetQuality]);
 
   const resume = useCallback(() => {
     const opts = loopOptsRef.current;
@@ -495,6 +660,7 @@ export default function App() {
     engineRef.current.reset();
     trackerRef.current.samples.length = 0;
     lastTimelineRef.current = -Infinity;
+    lastGazeRef.current = -Infinity;
     startSpeech();
     stopLoopRef.current = startFrameLoop(opts);
     setPaused(false);
@@ -518,6 +684,7 @@ export default function App() {
       source: DEMO_SOURCE,
       durationMs: 0,
       degraded: ['Simulated data: no camera or microphone was used'],
+      speech: 'demo',
     });
     setSession('active');
     setAlerts([]);
@@ -529,6 +696,7 @@ export default function App() {
     setSpeech({ status: 'idle' });
     engineRef.current.reset();
     lastTimelineRef.current = -Infinity;
+    lastGazeRef.current = -Infinity;
 
     const player = new DemoPlayer(buildScenario(), engineRef.current, base, (text) => setLines((l) => [...l, text]));
     demoRef.current = player;
@@ -550,6 +718,7 @@ export default function App() {
           if (overlay.height !== DEMO_H) overlay.height = DEMO_H;
           drawOverlay(overlay, r.track);
         }
+        if (face) observe(r.track, face, r.t, base);
         for (const a of r.alerts) {
           setAlerts((prev) => [...prev, a]);
           if (face) void captureEvidence(a, r.track, face, base);
@@ -574,7 +743,7 @@ export default function App() {
       }
     };
     demoRafRef.current = requestAnimationFrame(tick);
-  }, [stop, captureEvidence]);
+  }, [stop, captureEvidence, observe]);
 
   // Record degraded modes so the report can list them.
   useEffect(() => {
@@ -582,9 +751,8 @@ export default function App() {
     const store = storeRef.current;
     if (delegate === 'CPU') store.noteDegraded('CPU delegate (slower tracking)');
     if (stats?.targetFps === 15) store.noteDegraded('Frame rate reduced to 15 FPS');
-    if (!speechEnabled) {
-      store.noteDegraded('Speech analysis off (visual signals only)');
-    } else if (speech.status === 'unsupported' || speech.status === 'denied' || speech.status === 'error') {
+    // Leaving speech off is a choice, not a degraded mode. The report states the choice on its own line.
+    if (speechEnabled && (speech.status === 'unsupported' || speech.status === 'denied' || speech.status === 'error')) {
       store.noteDegraded('No transcript (visual signals only)');
     }
     if (kind === 'screen' && speechEnabled && !hasAudio) store.noteDegraded('Screen capture without shared audio');
@@ -633,7 +801,26 @@ export default function App() {
       const durationMs = meta?.durationMs ?? 0;
       const timelinePng = drawTimeline(store.timeline, events, durationMs);
       const images: Record<string, string> = {};
-      for (const e of events) if (e.image) images[e.id] = await blobToDataUrl(e.image);
+      const eyeImages: Record<string, string> = {};
+      const strips: Record<string, StripAsset[]> = {};
+      for (const e of events) {
+        if (e.image) images[e.id] = await blobToDataUrl(e.image);
+        if (e.eyeImage) eyeImages[e.id] = await blobToDataUrl(e.eyeImage);
+        if (e.strip && e.strip.length > 0) {
+          strips[e.id] = [];
+          for (const f of e.strip) {
+            strips[e.id].push({
+              slot: f.slot,
+              offsetMs: f.offsetMs,
+              width: f.width,
+              height: f.height,
+              dataUrl: await blobToDataUrl(f.blob),
+            });
+          }
+        }
+      }
+      // The strip ring is for this session only. Events keep their own crops, the ring and its timers are cleared.
+      stripRef.current.clear();
 
       const { buildReport, newCaseId } = reportModule;
       const caseId = report?.caseId ?? newCaseId();
@@ -653,8 +840,12 @@ export default function App() {
             alpha: cfg.smoothingAlpha,
             aiSustainMs: cfg.aiDetected.sustainMs,
           },
+          gaze: store.gaze,
+          baseline: meta?.baseline ?? null,
+          speech: meta?.speech,
+          quality: meta?.quality,
         },
-        { timelinePng, images },
+        { timelinePng, images, eyeImages, strips },
       );
       setReport({ blob: built.blob, filename: `fovea-${caseId}.pdf`, caseId });
       setPreviewOpen(true);
@@ -678,6 +869,8 @@ export default function App() {
     async (resetChoices: boolean) => {
       stopDemoLoop();
       stop();
+      stripRef.current.clear();
+      latestFrameRef.current = null;
       await storeRef.current.wipe();
       originRef.current = null;
       engineRef.current.reset();
@@ -763,8 +956,10 @@ export default function App() {
       const k = e.key.toLowerCase();
       if (k === 'd') setDebug((v) => !v);
       else if (k === 'm') toggleMute();
-      else if (k === '1' && live && !paused && screen === 'dashboard') engineRef.current.force('AI_DETECTED', performance.now());
-      else if (k === '2' && live && !paused && screen === 'dashboard') engineRef.current.force('FALSE', performance.now());
+      else if (k === '1' && live && !paused && screen === 'dashboard' && qualityRef.current.state === 'ok')
+        engineRef.current.force('AI_DETECTED', performance.now());
+      else if (k === '2' && live && !paused && screen === 'dashboard' && qualityRef.current.state === 'ok')
+        engineRef.current.force('FALSE', performance.now());
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -803,7 +998,15 @@ export default function App() {
       ? `${videoRef.current.videoWidth} / ${videoRef.current.videoHeight}`
       : '16 / 9';
   const calibrating = !engineState || engineState.calibrating;
-  const calStep: CalibrationStep = demoOn ? 'measuring' : phase === 'loading' ? 'loading' : !track?.sample ? 'waiting' : 'measuring';
+  const calStep: CalibrationStep = demoOn
+    ? 'measuring'
+    : phase === 'loading'
+      ? 'loading'
+      : quality !== 'ok'
+        ? 'video'
+        : !track?.sample
+          ? 'waiting'
+          : 'measuring';
   // Only a real fault when the user asked for speech. A deliberate "off" is shown as a neutral status.
   const speechOff = running && !paused && speechEnabled && speech.status !== 'listening';
   const sourcesBlocked = !consented || phase === 'loading' || session === 'ended' || building || demoOn;
@@ -892,7 +1095,7 @@ export default function App() {
               <h1 id="screen-dashboard" tabIndex={-1} className="font-display text-5xl text-phosphor glow focus:outline-none">
                 FOVEA
               </h1>
-              <p className="text-sm text-ink/80">Real-time gaze forensics. Video is analyzed in this browser.</p>
+              <p className="text-sm text-ink/80">Real-time gaze observation. Video is analyzed in this browser.</p>
             </div>
             <div className="flex flex-col items-end gap-1">
               <SessionTimer getElapsedMs={getElapsedMs} state={runState} />
@@ -1029,7 +1232,7 @@ export default function App() {
             </div>
           )}
 
-          <CompatNotice compat={compat} />
+          <CompatNotice compat={compat} speechEnabled={speechEnabled} />
           {error && <ErrorState message={error} onRetry={kind && session !== 'ended' ? () => start(kind, deviceId || undefined) : undefined} />}
           {reportError && (
             <ErrorState
@@ -1077,6 +1280,7 @@ export default function App() {
               </button>
             </div>
           )}
+          {quality !== 'ok' && <QualityNotice kind={quality} />}
           {speechOff && (
             <InfoNote>
               NO TRANSCRIPT: VISUAL SIGNALS ONLY. {speech.detail ?? 'Speech recognition is not running.'}
@@ -1084,8 +1288,7 @@ export default function App() {
           )}
           {running && !paused && speechEnabled && speech.status === 'listening' && (
             <InfoNote>
-              Video and eye-tracking analysis run entirely in your browser. Nothing is uploaded. Because speech
-              analysis is enabled, Chrome/Edge send microphone audio to their own speech service for transcription.
+              {PRIVACY_LOCAL} {PRIVACY_SPEECH_ON} {PRIVACY_STORAGE}
             </InfoNote>
           )}
         </>
@@ -1146,7 +1349,8 @@ export default function App() {
         </div>
 
         {isCal && (
-          <div className="md:col-span-2 lg:col-span-4">
+          <div className="flex flex-col gap-4 md:col-span-2 lg:col-span-4">
+            {quality !== 'ok' && <QualityNotice kind={quality} />}
             <CalibrationPanel
               progress={track?.calibration ?? 0}
               step={calStep}
@@ -1211,7 +1415,7 @@ export default function App() {
       <footer className="flex flex-wrap items-center gap-x-6 gap-y-2 pb-2 text-xs text-ink/80">
         {isDash && (
           <span>
-            Keys: <kbd>1</kbd> force AI DETECTED scenario, <kbd>2</kbd> force FALSE scenario, <kbd>D</kbd> debug
+            Keys: <kbd>1</kbd> force a possible-AI-reading scenario, <kbd>2</kbd> force a possible-inconsistency scenario, <kbd>D</kbd> debug
             tuning, <kbd>M</kbd> mute. Forced scenarios still need smoothed confidence above 75%.
           </span>
         )}

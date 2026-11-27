@@ -7,6 +7,10 @@
   - Band time: for each pair of consecutive timeline points, the interval is attributed to the band of the earlier point's confidence. An interval is capped at `MAX_GAP_MS` (5000 ms), so stopped or paused time is not counted as observed.
   - Bands default to `DEFAULT_BANDS` (yellow 40, red 70, the same edges as the gauge). `bandName` and `bandRangeLabel` are exported for labels.
   - A signal is involved in an event when `contributions[id] >= SIGNAL_MIN_POINTS` (0.5). `SIGNAL_LABEL` holds the display names and is shared with the event pages.
+- `gazeSummary.ts` (pure): `shapeGazeData(samples, events, baseline) -> GazeSummary` and `thinPlot(plot, max)`.
+  - It reduces the input to about 5 samples per second (keeps a sample when it is at least 199 ms after the last kept one), attributes each interval to the direction of its sample (an interval is capped at 1000 ms, so a pause is not counted), and returns six direction bins (`ms`, `fraction`), `awayMs`, `awayFraction`, `eyeContactRatio` (1 minus the away fraction, null with no data), `baselineEyeContactRatio`, and plot points. A plot point is flagged when it lies from 1.5 s before to 0.5 s after a flagged moment.
+  - The direction rules live in `evidence/gazeLog.ts` (`classifyGaze`). "Away" is the same fixed test that produced the calibration ratio, so the two ratios are comparable. `thinPlot` caps the drawn points at 1500 and always keeps flagged ones.
+  - Left and right are the subject's own: `ah > 0` is toward the right of the camera image, which is the subject's left. The plot puts the subject's right on the right of the page.
 - `timelineChart.ts`: draws the confidence line, band shading, the 75% line and numbered event markers into a detached canvas and returns a PNG data URL for jsPDF.
 - `buildReport.ts`: assembles pages with jsPDF using the dark theme (`void` background, `phosphor` text, `crimson` stamps), embedding event JPEGs. Returns `{ blob, pages }`. The stacked band bar on the summary page is drawn with jsPDF rectangles.
 - `ui/ReportPreview.tsx`: modal that renders the Blob in an iframe via an object URL, plus Download. It focuses itself on open, closes on Escape, and returns focus on close. The parent makes the rest of the page inert while it is open.
@@ -16,12 +20,14 @@
 ## Pages
 
 1. Cover.
-2. Session observation summary: flagged moments (with the AI DETECTED and FALSE split), time in each band (stacked bar plus a duration and percentage per band, and the observed-versus-session time), signals involved, and a note that it is not a score, ranking or verdict.
-3. Timeline, with a list of the flagged moments.
-4..n. One page per event.
-Last. Methodology, limitations, disclaimer, responsible-use note.
+2. Session observation summary: flagged moments (with the POSSIBLE AI READING and POSSIBLE INCONSISTENCY split), time in each band (stacked bar plus a duration and percentage per band, and the observed-versus-session time), signals involved, and a note that it is not a score, ranking or verdict.
+3. Gaze summary: direction breakdown (left, right, center, up, down, away) as time, percent and a bar; total time away from the camera; the session eye-contact ratio next to the calibration baseline ratio; a scatter plot of `ah` against `av`. Or "No gaze data was recorded in this session."
+4. Timeline, with a list of the flagged moments.
+5..n. One page per event: the full photo on the left, the eye close-up and its caption (time, confidence, gaze direction, first reason) beside it, then the before / during / after strip when it exists, the privacy note for eye images, then the reasons, signals, contradiction and transcript.
+Next to last. Methodology, limitations, disclaimer, responsible-use note.
+Last. Privacy and data handling: local processing, opt-in speech that may send audio to the browser's speech service, and storage on this device with removal by Wipe session data.
 
-A session with no events still has pages 1 to 3 and the last page (four pages in total).
+A session with no events still has the cover, summary, gaze summary, timeline, methodology and privacy pages (six pages in total). The cover has a separate "Speech analysis" line and no longer lists leaving speech off as a degraded mode.
 
 ## Decisions
 

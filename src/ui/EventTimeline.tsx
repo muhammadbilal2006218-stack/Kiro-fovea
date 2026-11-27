@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { formatClock } from '../evidence/annotate';
+import { ALERT_LABEL } from '../evidence/labels';
 import { colors } from '../theme/tokens';
 import type { AlertType, TimelinePoint } from './contract';
 
@@ -26,7 +27,6 @@ const PAD = { l: 44, r: 12, t: 10, b: 24 };
 const MAX_SPAN_MS = 5 * 60 * 1000;
 const MIN_SPAN_MS = 60 * 1000;
 
-const LABEL = { AI_DETECTED: 'AI DETECTED', FALSE: 'FALSE' } as const;
 
 /** Live confidence over time with flagged moments marked, plus the same moments as a text list. */
 export function EventTimeline({ getPoints, events, simulated }: Props) {
@@ -154,7 +154,7 @@ export function EventTimeline({ getPoints, events, simulated }: Props) {
           {events.map((e, i) => (
             <li key={e.id} className="border-b border-phosphor-dim/40 py-1">
               <span className="text-ink/80">{i + 1}.</span> T+{formatClock(e.tMs)}{' '}
-              <span className="text-crimson">{LABEL[e.type]}</span> {e.confidence.toFixed(1)}%
+              <span className="text-crimson">{ALERT_LABEL[e.type]}</span> {e.confidence.toFixed(1)}%
               {e.manual ? <span className="text-amber"> (manual scenario)</span> : null}
             </li>
           ))}

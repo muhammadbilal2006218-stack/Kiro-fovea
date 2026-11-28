@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ALERT_LABEL,
   ALERT_WHY,
+  ALERT_WHY_HELD_AWAY,
   INCONSISTENCY_HEADING,
   PRIVACY_LOCAL,
   PRIVACY_SPEECH,
@@ -19,6 +20,7 @@ const shared: Record<string, string> = {
   'label FALSE': ALERT_LABEL.FALSE,
   'why AI_DETECTED': ALERT_WHY.AI_DETECTED,
   'why FALSE': ALERT_WHY.FALSE,
+  'why held away': ALERT_WHY_HELD_AWAY,
   heading: INCONSISTENCY_HEADING,
   'privacy local': PRIVACY_LOCAL,
   'privacy speech': PRIVACY_SPEECH,
@@ -42,7 +44,7 @@ describe('shared wording map', () => {
   });
 
   it('ends every spoken reason with "Indicator for human review."', () => {
-    for (const why of Object.values(ALERT_WHY)) expect(why.endsWith('Indicator for human review.')).toBe(true);
+    for (const why of [...Object.values(ALERT_WHY), ALERT_WHY_HELD_AWAY]) expect(why.endsWith('Indicator for human review.')).toBe(true);
     expect(ALERT_WHY.AI_DETECTED).toBe('Gaze pattern resembles line-by-line reading. Indicator for human review.');
     expect(ALERT_WHY.FALSE).toBe('A possible inconsistency coincided with unusual gaze signals. Indicator for human review.');
   });
@@ -62,7 +64,7 @@ describe('shared wording map', () => {
 
 // The user-facing files are read as text, so a stray old label or phrase cannot slip back in.
 const files = import.meta.glob(
-  ['../ui/*.tsx', '../App.tsx', '../report/buildReport.ts', './explain.ts', './annotate.ts', './labels.ts'],
+  ['../ui/*.tsx', '../App.tsx', '../report/buildReport.ts', '../report/observationSummary.ts', './explain.ts', './annotate.ts', './labels.ts'],
   { query: '?raw', import: 'default', eager: true },
 ) as Record<string, string>;
 
@@ -86,10 +88,18 @@ describe('user-facing source files', () => {
       [/as if looking at a second screen/, 'as if looking at a second screen'],
       [/typical of reading/, 'typical of reading'],
       [/INCONSISTENCY INDICATOR/, 'INCONSISTENCY INDICATOR'],
+      // The middle band is shown as "Elevated". Only the upper-case code identifier SUSPICIOUS may remain, and it is not matched.
+      [/Suspicious/, 'Suspicious (title case)'],
     ];
     for (const [file, src] of Object.entries(files)) {
       for (const [re, name] of banned) expect(src.match(re), `${file}: ${name}`).toBeNull();
     }
+  });
+
+  it('shows the middle band as Elevated on the gauge and in the spoken band change', () => {
+    expect(files['../ui/Gauge.tsx']).toContain("SUSPICIOUS: 'ELEVATED'");
+    expect(files['../App.tsx']).toContain("SUSPICIOUS: 'Elevated'");
+    expect(files['../report/observationSummary.ts']).toContain('Elevated (');
   });
 
   it('keeps the code identifiers and the "not proof" disclaimers', () => {

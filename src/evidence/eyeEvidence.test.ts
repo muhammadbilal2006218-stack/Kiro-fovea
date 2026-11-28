@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { Pt } from '../tracking/features';
 import { LANDMARK_COUNT, LEFT_EYE, RIGHT_EYE, type EyeDef } from '../tracking/landmarks';
 import { imagesToDrop } from './cap';
-import { eyeCropBox, MIN_ASPECT } from './eyeBox';
+import { CLOSEUP_PAD_BELOW, closeupPadBelow, eyeCropBox, fitArrow, MIN_ASPECT } from './eyeBox';
 import { classifyGaze, describeGaze, sideOf } from './gazeLog';
+import { combinedGaze, headPose } from '../tracking/features';
 import { pickBefore, pushRing, shouldCapture, STRIP_RING_MAX } from './strip';
 
 /**
@@ -198,5 +199,129 @@ describe('gaze direction in the subject\'s own terms', () => {
     expect(describeGaze('away', 30, 0, base)).toBe("directed away from the camera, toward the subject's left");
     expect(describeGaze('center', 0, 0, base)).toBe('near the center of the screen');
     expect(sideOf(-30, 2, base)).toBe('right');
+  });
+});
+
+describe('close-up padding below the crop, so the whole gaze arrow shows', () => {
+  // Same numbers as the app: a 480 px wide crop about 168 px high, arrow length 0.03 x crop height per degree.
+  const W = 480;
+  const H = 168;
+  const margin = 12;
+  const k = H * 0.03;
+  const cx = W / 2;
+  const cy = H / 2; // the iris sits about in the middle of the crop
+
+  it('adds a band of 45% of the crop height, rounded up', () => {
+    expect(CLOSEUP_PAD_BELOW).toBe(0.45);
+    expect(closeupPadBelow(100)).toBe(45);
+    expect(closeupPadBelow(H)).toBe(Math.ceil(H * 0.45));
+    expect(closeupPadBelow(101)).toBe(46);
+    expect(closeupPadBelow(1)).toBe(1);
+  });
+
+  it('adds nothing for an empty or invalid crop height', () => {
+    for (const bad of [0, -5, Number.NaN, Number.POSITIVE_INFINITY]) expect(closeupPadBelow(bad)).toBe(0);
+  });
+
+  it('is what lets a 25 degree downward arrow be drawn in full, which the bare crop could not do', () => {
+    const vy = 25 * k;
+    const bare = fitArrow(cx, cy, 0, vy, W, H, margin);
+    expect(bare.scale).toBeLessThan(0.7); // cut short without the band
+    const padded = fitArrow(cx, cy, 0, vy, W, H + closeupPadBelow(H), margin);
+    expect(padded.scale).toBe(1);
+    expect(padded.ey).toBeCloseTo(cy + vy, 9);
+    expect(padded.ey).toBeLessThanOrEqual(H + closeupPadBelow(H) - margin);
+  });
+
+  it('also fits the largest downward gaze that is likely to be flagged (35 degrees) when the iris is a little above the middle', () => {
+    const total = H + closeupPadBelow(H);
+    expect(fitArrow(cx, cy * 0.8, 0, 35 * k, W, total, margin).scale).toBe(1);
+  });
+});
+
+describe('fitArrow', () => {
+  const W = 400;
+  const H = 200;
+  const m = 10;
+
+  it('leaves an arrow that already fits exactly as asked', () => {
+    expect(fitArrow(200, 100, 30, 20, W, H, m)).toEqual({ ex: 230, ey: 120, scale: 1 });
+    expect(fitArrow(200, 100, 0, 0, W, H, m)).toEqual({ ex: 200, ey: 100, scale: 1 });
+  });
+
+  it('shortens an arrow that would leave through each edge, keeping its direction', () => {
+    const right = fitArrow(300, 100, 400, 100, W, H, m); // would reach x = 700
+    expect(right.ex).toBeCloseTo(W - m, 9);
+    expect(right.ey / 1).toBeCloseTo(100 + (100 * (W - m - 300)) / 400, 9);
+    const left = fitArrow(100, 100, -400, 0, W, H, m);
+    expect(left.ex).toBeCloseTo(m, 9);
+    const down = fitArrow(200, 100, 0, 500, W, H, m);
+    expect(down.ey).toBeCloseTo(H - m, 9);
+    const up = fitArrow(200, 100, 0, -500, W, H, m);
+    expect(up.ey).toBeCloseTo(m, 9);
+    for (const f of [right, left, down, up]) {
+      expect(f.scale).toBeGreaterThan(0);
+      expect(f.scale).toBeLessThan(1);
+    }
+  });
+
+  it('keeps the direction of a diagonal arrow and stops at whichever edge comes first', () => {
+    const f = fitArrow(300, 150, 200, 200, W, H, m); // the bottom edge (50 - 10 away) comes before the right edge
+    expect(f.ey).toBeCloseTo(H - m, 9);
+    expect((f.ex - 300) / (f.ey - 150)).toBeCloseTo(1, 9);
+    expect(f.scale).toBeCloseTo(40 / 200, 9);
+  });
+
+  it('draws nothing when the start is already outside the margin', () => {
+    expect(fitArrow(395, 100, 50, 0, W, H, m).scale).toBe(0);
+    expect(fitArrow(200, 195, 0, 50, W, H, m).scale).toBe(0);
+    expect(fitArrow(200, 100, 0, 0, W, H, m).scale).toBe(1);
+  });
+});
+
+describe('up and down follow one convention, from the head matrix to the caption', () => {
+  // A column-major 4x4 rotation about X, as in tracking.test.ts: a standard right-handed rotation.
+  const rotX = (deg: number) => {
+    const a = (deg * Math.PI) / 180;
+    return [1, 0, 0, 0, 0, Math.cos(a), Math.sin(a), 0, 0, -Math.sin(a), Math.cos(a), 0, 0, 0, 0, 1];
+  };
+  const base = { gazeSpreadH: 2, gazeSpreadV: 2 };
+
+  it('a positive pitch turns the face forward direction below the horizon: down, in MediaPipe\'s Y-up space', () => {
+    // MediaPipe's metric space is right-handed with the camera looking along -Z, and the canonical face looks along +Z
+    // (toward the camera), with Y up. The face's forward direction is the third column of its matrix.
+    const m = rotX(12);
+    const forward = { y: m[9], z: m[10] };
+    expect(forward.y).toBeLessThan(0); // pointing below the horizon
+    expect(forward.z).toBeGreaterThan(0); // still toward the camera
+    expect(headPose(m).pitch).toBeGreaterThan(0);
+    const up = rotX(-12);
+    expect(up[9]).toBeGreaterThan(0);
+    expect(headPose(up).pitch).toBeLessThan(0);
+  });
+
+  it('head pitch and iris offset add in the same direction, and both read as down when positive', () => {
+    const headDown = combinedGaze({ x: 0, y: 0 }, { yaw: 0, pitch: headPose(rotX(8)).pitch });
+    const eyesDown = combinedGaze({ x: 0, y: 1 }, { yaw: 0, pitch: 0 });
+    expect(headDown.av).toBeGreaterThan(0);
+    expect(eyesDown.av).toBeGreaterThan(0);
+    expect(combinedGaze({ x: 0, y: 1 }, { yaw: 0, pitch: 8 }).av).toBeGreaterThan(eyesDown.av);
+    expect(classifyGaze(headDown.ah, headDown.av, base)).toBe('down');
+    expect(classifyGaze(0, 8, base)).toBe('down');
+    expect(classifyGaze(0, -8, base)).toBe('up');
+  });
+
+  it('an iris offset below the lid midline (positive y, tested against real landmarks in tracking.test.ts) adds a positive av', () => {
+    expect(combinedGaze({ x: 0, y: 0.5 }, { yaw: 0, pitch: 0 }).av).toBeGreaterThan(0);
+    expect(combinedGaze({ x: 0, y: -0.5 }, { yaw: 0, pitch: 0 }).av).toBeLessThan(0);
+  });
+
+  it('the caption words match: down is downward and up is upward, on the screen and away from it', () => {
+    expect(describeGaze('down', 0, 8, base)).toBe('downward, still on the screen');
+    expect(describeGaze('up', 0, -8, base)).toBe('upward, still on the screen');
+    expect(describeGaze('away', 0, 20, base)).toBe('directed away from the camera, downward');
+    expect(describeGaze('away', 0, -20, base)).toBe('directed away from the camera, upward');
+    expect(sideOf(0, 20, base)).toBe('down');
+    expect(sideOf(0, -20, base)).toBe('up');
   });
 });

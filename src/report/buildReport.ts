@@ -389,7 +389,7 @@ export function buildReport(data: ReportData, assets: ReportAssets): { blob: Blo
   } else {
     write('Timeline image unavailable.', { size: 10, color: colors.amber });
   }
-  write('Green, yellow and red bands are Normal (0-39), Suspicious (40-69) and Alert (70-100). The dashed line is the 75% alert threshold. Numbered markers are flagged events.', { size: 8 });
+  write('Green, yellow and red bands are Normal (0-39), Elevated (40-69) and Alert (70-100). The dashed line is the 75% alert threshold. Numbered markers are flagged events.', { size: 8 });
   y += 3;
   if (data.events.length === 0) {
     write('No events were flagged in this session.', { size: 10, color: colors.phosphor });
@@ -552,8 +552,9 @@ export function buildReport(data: ReportData, assets: ReportAssets): { blob: Blo
   write('PRIVACY AND DATA HANDLING', { size: 18, color: colors.phosphor, bold: true, gap: 4 });
   write(`${PRIVACY_LOCAL} No video or report data was uploaded by this tool.`, { size: 10, gap: 3 });
   write(PRIVACY_SPEECH, { size: 10, gap: 3 });
-  write(PRIVACY_STORAGE, { size: 10, gap: 3 });
-  write(EYE_IMAGE_NOTE, { size: 10 });
+  // PRIVACY_STORAGE already says eye images stay on this device and are removed by Wipe, so the eye-image note is
+  // not repeated here. It still appears on each event page that shows eye images.
+  write(PRIVACY_STORAGE, { size: 10 });
 
   // Footer on every page
   const pages = doc.getNumberOfPages();

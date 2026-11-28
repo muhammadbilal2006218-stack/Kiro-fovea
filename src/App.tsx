@@ -85,7 +85,7 @@ const SCREEN_TITLE: Record<Screen, string> = {
   calibration: 'Calibrating baseline | Fovea',
   dashboard: 'Dashboard | Fovea',
 };
-const BAND_WORD = { NORMAL: 'Normal', SUSPICIOUS: 'Suspicious', ALERT: 'Alert' } as const;
+const BAND_WORD = { NORMAL: 'Normal', SUSPICIOUS: 'Elevated', ALERT: 'Alert' } as const;
 
 export default function App() {
   const compat = useMemo(() => detectCompat(), []);

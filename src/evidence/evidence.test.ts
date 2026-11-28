@@ -4,7 +4,8 @@ import { ZERO_SIGNALS } from '../fusion/engine';
 import { emptyContributions } from '../fusion/fuse';
 import { buildReport, DISCLAIMER, qualityLine, qualityTotals, type ReportData } from '../report/buildReport';
 import { imagesToDrop } from './cap';
-import { explain } from './explain';
+import { alertWhy, explain, REASON_ACTIVE, readingRhythmActive } from './explain';
+import { ALERT_WHY, ALERT_WHY_HELD_AWAY } from './labels';
 import type { EvidenceEvent } from './types';
 
 describe('image cap', () => {
@@ -143,7 +144,9 @@ describe('PDF report', () => {
     expect(raw).toContain('POSSIBLE INCONSISTENCY: 1');
     // PDF text strings store parentheses escaped as \( and \).
     expect(raw).toContain('Normal \\(0-39\\)');
+    expect(raw).toContain('Elevated \\(40-69\\)');
     expect(raw).toContain('Alert \\(70-100\\)');
+    expect(raw).not.toMatch(/suspicious/i);
     expect(raw).toContain('Reading pattern');
     expect(raw).toContain('in 2 of 2 events');
   });
@@ -416,5 +419,126 @@ describe('PDF video quality line', () => {
     const plain = await text({ ...base, speech: 'not-enabled', quality: [] });
     const withProblems = await text({ ...base, speech: 'not-enabled', quality: [dark(0, 12000), blurry(30000, 34000)] });
     expect(withProblems.pages).toBe(plain.pages);
+  });
+});
+describe('explain: the line-reading wording needs an active rhythm signal', () => {
+  const ai = (over: Partial<typeof ZERO_SIGNALS>, manual = false) =>
+    explain({ type: 'AI_DETECTED', signals: { ...ZERO_SIGNALS, ...over }, contradiction: null, manual });
+  const READING = /line-by-line|left to right/;
+
+  it('uses the line-reading sentence when the rhythm is active, even for a single cycle (rhythm 0.5)', () => {
+    for (const rhythm of [0.5, 1]) {
+      const out = ai({ rhythm });
+      expect(out[0]).toMatch(READING);
+      expect(out.join(' ')).not.toContain('held away from the camera');
+    }
+  });
+
+  it('does not describe line reading when the rhythm is not active, and says the gaze was held away instead', () => {
+    const out = ai({ rhythm: 0, fixation: 0.9, eyeContact: 0.6 });
+    expect(out.join(' ')).not.toMatch(READING);
+    expect(out[0]).toBe('Gaze was held away from the camera.');
+    // The other active signals still add their own, more specific lines after it.
+    expect(out.join(' ')).toContain('second screen');
+    expect(out.join(' ')).toContain('calibrated baseline');
+  });
+
+  it('puts the boundary exactly at the active level: at it is not active, just above it is', () => {
+    expect(readingRhythmActive({ rhythm: REASON_ACTIVE })).toBe(false);
+    expect(readingRhythmActive({ rhythm: REASON_ACTIVE + 1e-6 })).toBe(true);
+    expect(ai({ rhythm: REASON_ACTIVE, fixation: 0.9 }).join(' ')).not.toMatch(READING);
+    expect(ai({ rhythm: REASON_ACTIVE + 1e-6, fixation: 0.9 })[0]).toMatch(READING);
+  });
+
+  it('says "held away" for any one of fixation, dwell or eye contact, and only for those', () => {
+    for (const key of ['fixation', 'dwell', 'eyeContact'] as const) {
+      expect(ai({ [key]: 0.9 })[0]).toBe('Gaze was held away from the camera.');
+    }
+    const quiet = ai({ rhythm: 0, fixation: 0.39, dwell: 0.39, eyeContact: 0.39, regularity: 0.39 });
+    expect(quiet.join(' ')).not.toContain('held away');
+    expect(quiet.join(' ')).not.toMatch(READING);
+    expect(quiet[0]).toMatch(/Several weaker indicators/);
+  });
+
+  it('still adds the manual-scenario note, and never uses either sentence for a POSSIBLE INCONSISTENCY flag', () => {
+    const manual = ai({ rhythm: 0, fixation: 0.9 }, true);
+    expect(manual[0]).toBe('Gaze was held away from the camera.');
+    expect(manual[manual.length - 1]).toMatch(/manual demo scenario/);
+    const falseOut = explain({ type: 'FALSE', signals: { ...ZERO_SIGNALS, contradiction: 1, darting: 0.8, fixation: 0.9 }, contradiction: null, manual: false });
+    expect(falseOut.join(' ')).not.toMatch(READING);
+    expect(falseOut.join(' ')).not.toContain('held away from the camera');
+  });
+
+  it('chooses the spoken alert reason the same way', () => {
+    expect(alertWhy('AI_DETECTED', { rhythm: 1 })).toBe(ALERT_WHY.AI_DETECTED);
+    expect(alertWhy('AI_DETECTED', { rhythm: 0.5 })).toBe(ALERT_WHY.AI_DETECTED);
+    expect(alertWhy('AI_DETECTED', { rhythm: 0 })).toBe(ALERT_WHY_HELD_AWAY);
+    expect(alertWhy('AI_DETECTED', { rhythm: REASON_ACTIVE })).toBe(ALERT_WHY_HELD_AWAY);
+    expect(alertWhy('FALSE', { rhythm: 0 })).toBe(ALERT_WHY.FALSE);
+    expect(alertWhy('FALSE', { rhythm: 1 })).toBe(ALERT_WHY.FALSE);
+    expect(ALERT_WHY_HELD_AWAY).toBe('Gaze was held away from the camera. Indicator for human review.');
+  });
+});
+
+describe('PDF: reasons without a reading rhythm, the Elevated band and the privacy page', () => {
+  const noRhythm = (id: string, tMs: number, confidence: number): EvidenceEvent => {
+    const e = sampleEvent(id, 'AI_DETECTED', tMs, confidence);
+    const signals = { ...e.signals, rhythm: 0, fixation: 0.9 };
+    return { ...e, signals, explanation: explain({ type: 'AI_DETECTED', signals, contradiction: null, manual: false }) };
+  };
+  const base: ReportData = {
+    caseId: 'FOV-20250101-ABC123',
+    startedAt: Date.UTC(2025, 0, 1, 12, 0, 0),
+    durationMs: 90000,
+    source: 'Local webcam',
+    events: [],
+    // Cycles through all three bands so every band has time.
+    timeline: Array.from({ length: 91 }, (_, i) => ({ tMs: i * 1000, confidence: i < 30 ? 20 : i < 60 ? 55 : 80 })),
+    degraded: [],
+    cfg: { alertThreshold: 75, cooldownMs: 10000, alpha: 0.2, aiSustainMs: 4000 },
+    speech: 'not-enabled',
+  };
+  const raw = async (d: ReportData, assets: Parameters<typeof buildReport>[1] = { timelinePng: PIXEL, images: {} }) =>
+    new TextDecoder('latin1').decode(await buildReport(d, assets).blob.arrayBuffer());
+  const count = (s: string, needle: string) => s.split(needle).length - 1;
+
+  it('does not say line reading on an event page when the rhythm was not active', async () => {
+    const text = await raw({ ...base, events: [noRhythm('ev-1', 42000, 78.4)] });
+    expect(text).toContain('Gaze was held away from the camera.');
+    expect(text).not.toContain('line-by-line reading behavior');
+    expect(text).not.toContain('swept quickly back');
+  });
+
+  it('still says line reading when the rhythm was active', async () => {
+    const text = await raw({ ...base, events: [sampleEvent('ev-1', 'AI_DETECTED', 42000, 78.4)] });
+    expect(text).toContain('line-by-line reading behavior');
+    expect(text).not.toContain('Gaze was held away from the camera.');
+  });
+
+  it('names the middle band Elevated, with its range, everywhere in the PDF', async () => {
+    const text = await raw(base);
+    expect(text).toContain('Elevated \\(40-69\\)');
+    expect(text).not.toMatch(/suspicious/i);
+  });
+
+  it('does not repeat the eye-image privacy line on the privacy page', async () => {
+    const text = await raw(base); // no events, so no event page carries the note either
+    expect(text).toContain('PRIVACY AND DATA HANDLING');
+    expect(count(text, 'Wipe session data')).toBe(1);
+    expect(text).not.toContain('Eye images stay on this device only');
+    expect(text).toContain('eye images, transcript excerpts');
+  });
+
+  it('keeps the eye-image note on each event page that shows eye images, and nowhere else', async () => {
+    const events = [sampleEvent('ev-1', 'AI_DETECTED', 42000, 78.4), sampleEvent('ev-2', 'FALSE', 71000, 81.9)].map((e) => ({
+      ...e,
+      eyeImageSize: [480, 244] as [number, number],
+    }));
+    const text = await raw(
+      { ...base, events },
+      { timelinePng: PIXEL, images: { 'ev-1': PIXEL, 'ev-2': PIXEL }, eyeImages: { 'ev-1': PIXEL, 'ev-2': PIXEL } },
+    );
+    expect(count(text, 'Eye images stay on this device only')).toBe(2); // one per event page, none on the privacy page
+    expect(count(text, 'Wipe session data')).toBe(3); // the two event pages and the privacy page
   });
 });

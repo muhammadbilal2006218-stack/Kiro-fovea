@@ -6,7 +6,7 @@ The report describes what was observed. It gives counts, durations and the signa
 
 1. WHEN the user clicks "End session + report" (or a Demo Mode run reaches its end), THE system SHALL generate a PDF with jsPDF without making network requests for the report content.
 2. THE PDF SHALL contain a cover with case ID, date, duration, input source, flagged-event count, degraded modes and a themed header.
-3. THE PDF SHALL contain a "Session observation summary" page with: the number of flagged moments, split into POSSIBLE AI READING and POSSIBLE INCONSISTENCY; the time spent in each confidence band (Normal, Suspicious, Alert) as a duration and a share of observed time; and the signals involved in flagged moments, each with the number of events it contributed to and its total points.
+3. THE PDF SHALL contain a "Session observation summary" page with: the number of flagged moments, split into POSSIBLE AI READING and POSSIBLE INCONSISTENCY; the time spent in each confidence band (Normal, Elevated, Alert) as a duration and a share of observed time; and the signals involved in flagged moments, each with the number of events it contributed to and its total points.
 4. THE PDF, the report UI and the report data SHALL NOT contain a single score, grade, rank, rating or pass/fail verdict for a person. In particular there SHALL be no "trust score", and the PDF text SHALL NOT contain the word "trust".
 5. THE summary SHALL count only time covered by confidence samples. A gap between samples longer than 5 seconds (for example while stopped or paused) SHALL NOT count as observed time.
 6. A signal SHALL count as "involved" in an event only when it contributed at least 0.5 points to that event's confidence.

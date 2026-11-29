@@ -10,7 +10,7 @@ Cyber-noir interrogation monitor. Dark, clinical, slightly menacing.
 | `phosphor` | `#39ff14` | telemetry lines, text accents, glow |
 | `phosphor-dim` | `#1f8f0b` | grid, secondary lines |
 | `crimson` | `#ff1744` | alert stamps, red band |
-| `amber` | `#ffb300` | yellow band (Suspicious) |
+| `amber` | `#ffb300` | yellow band (Elevated) |
 | `signal` | `#00b0ff` | blue channel of the RGB-split glitch stamp, decorative only |
 | `ink` | `#c8f7c0` | body text (contrast >= 4.5:1 on `void`) |
 | `panel` | `#0a120b` | panel fill |
@@ -34,7 +34,7 @@ Rules: no raw hex in components or CSS outside the theme config. Use tokens only
 
 ## Bands
 
-Green 0-39 Normal, Yellow 40-69 Suspicious, Red 70-100 Alert. Never rely on color alone: always show the band label.
+Green 0-39 Normal, Yellow 40-69 Elevated, Red 70-100 Alert. Never rely on color alone: always show the band label.
 
 ## Copy tone
 

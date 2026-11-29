@@ -16,6 +16,12 @@ export const ALERT_WHY: Record<AlertKind, string> = {
   FALSE: 'A possible inconsistency coincided with unusual gaze signals. Indicator for human review.',
 };
 
+/**
+ * Spoken reason for a POSSIBLE AI READING flag when the line-reading rhythm was NOT active at that moment.
+ * Use `alertWhy()` in explain.ts to choose between this and ALERT_WHY.
+ */
+export const ALERT_WHY_HELD_AWAY = 'Gaze was held away from the camera. Indicator for human review.';
+
 /** Heading for the contradiction box. */
 export const INCONSISTENCY_HEADING = 'POSSIBLE INCONSISTENCY (FOR HUMAN REVIEW)';
 

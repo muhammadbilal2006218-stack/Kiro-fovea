@@ -72,3 +72,36 @@ export function eyeCropBox(
   if (right - left < MIN_CROP_PX || bottom - top < MIN_CROP_PX) return null;
   return { x: left, y: top, w: right - left, h: bottom - top };
 }
+
+/** Blank band added below the close-up, as a fraction of the crop height, so a downward gaze arrow is not cut off. */
+export const CLOSEUP_PAD_BELOW = 0.45;
+
+/** Height in whole pixels of the band below a crop that is `cropH` pixels high (after scaling). */
+export function closeupPadBelow(cropH: number): number {
+  return Number.isFinite(cropH) && cropH > 0 ? Math.ceil(cropH * CLOSEUP_PAD_BELOW) : 0;
+}
+
+export interface ArrowFit {
+  /** Where the tip of the arrow lands. */
+  ex: number;
+  ey: number;
+  /** 1 when the arrow fits as asked, below 1 when it had to be shortened. 0 when there is no room at all. */
+  scale: number;
+}
+
+/**
+ * Shorten a gaze arrow (from the iris centre `cx, cy`, by `vx, vy`) so that its tip stays at least `margin`
+ * pixels inside an image of `w` x `h`. The direction is kept and only the length changes, so the whole arrow
+ * and its head are visible instead of running off the edge.
+ */
+export function fitArrow(cx: number, cy: number, vx: number, vy: number, w: number, h: number, margin: number): ArrowFit {
+  let scale = 1;
+  const limit = (pos: number, d: number, size: number) => {
+    if (d > 0) return (size - margin - pos) / d;
+    if (d < 0) return (margin - pos) / d;
+    return Infinity;
+  };
+  scale = Math.min(scale, limit(cx, vx, w), limit(cy, vy, h));
+  scale = Math.max(0, scale);
+  return { ex: cx + vx * scale, ey: cy + vy * scale, scale };
+}

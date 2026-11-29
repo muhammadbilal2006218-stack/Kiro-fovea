@@ -55,7 +55,7 @@ export function bandName(confidence: number, bands: { yellow: number; red: numbe
 
 export function bandRangeLabel(band: BandName, bands: { yellow: number; red: number } = DEFAULT_BANDS): string {
   if (band === 'NORMAL') return `Normal (0-${bands.yellow - 1})`;
-  if (band === 'SUSPICIOUS') return `Suspicious (${bands.yellow}-${bands.red - 1})`;
+  if (band === 'SUSPICIOUS') return `Elevated (${bands.yellow}-${bands.red - 1})`;
   return `Alert (${bands.red}-100)`;
 }
 

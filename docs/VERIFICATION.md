@@ -57,7 +57,7 @@ Calibration screen (0 to 10 s)
 Dashboard and alerts
 
 - [ ] Transcript shows "DEMO TRANSCRIPT (SCRIPTED, NO MICROPHONE)" and, at about 12 s, the line "I have 5 years of experience with Python."
-- [ ] The gauge goes yellow (SUSPICIOUS) at about 20 s, then red (ALERT) at about 23 s.
+- [ ] The gauge goes yellow (ELEVATED) at about 20 s, then red (ALERT) at about 23 s.
 - [ ] At about 26 s the **POSSIBLE AI READING** stamp plays (about 0.6 s of glitch) with an alert sound. The alerts panel reads about "POSSIBLE AI READING at 89%. Gaze pattern resembles line-by-line reading. Indicator for human review." A red mark numbered 1 appears on the event timeline and the list under it shows "1. T+00:26 POSSIBLE AI READING" with a confidence near 89%.
 - [ ] Open **Why?**. The rows add up to the raw confidence. The Contradiction and Latency rows show points and are not marked "disabled" (the demo has a scripted transcript).
 - [ ] The gauge falls back through yellow to green between about 30 s and 36 s.
@@ -72,7 +72,7 @@ Report (at about 60 s)
 - [ ] The report preview opens by itself, with Download PDF and Close buttons.
 - [ ] The PDF has 8 pages: cover, session observation summary, gaze summary, timeline, two event pages, methodology and limitations, and a privacy page.
 - [ ] Cover: the header says GAZE OBSERVATION REPORT and the title says INTERVIEW OBSERVATION SUMMARY. Source "Demo scenario (simulated data)", flagged events 2, a line "Speech analysis: not used (demo mode)", and the degraded modes include "Simulated data: no camera or microphone was used".
-- [ ] Page 2 is titled SESSION OBSERVATION SUMMARY and says "2 flagged moments in this session.", "POSSIBLE AI READING: 1" and "POSSIBLE INCONSISTENCY: 1". It shows a stacked colored bar and a duration and percentage for each of Normal, Suspicious and Alert (roughly 18 s, 15 s and 17 s, about 50 s observed of a session of about 60 s). It lists the signals involved (for example Reading pattern, Gaze darting and Contradiction), and says it is "not a score, a ranking or a verdict".
+- [ ] Page 2 is titled SESSION OBSERVATION SUMMARY and says "2 flagged moments in this session.", "POSSIBLE AI READING: 1" and "POSSIBLE INCONSISTENCY: 1". It shows a stacked colored bar and a duration and percentage for each of Normal, Elevated and Alert (roughly 18 s, 15 s and 17 s, about 50 s observed of a session of about 60 s). It lists the signals involved (for example Reading pattern, Gaze darting and Contradiction), and says it is "not a score, a ranking or a verdict".
 - [ ] Page 3 shows the confidence timeline with marks 1 and 2 and the list of flagged moments.
 - [ ] Each event page shows a photo (the stylized face with red iris rings), the exact confidence to one decimal, the time, the signals and plain-English reasons. Event 2 quotes both conflicting sentences.
 - [ ] The second-to-last page has the methodology, limitations and the disclaimer ("not proof of deception or cheating", "never replace one").
@@ -207,7 +207,7 @@ Use NVDA with Chrome, or Narrator with Edge. Start the screen reader before the 
 - [ ] On each screen change the new heading is read ("SETUP", "CALIBRATING BASELINE", "FOVEA").
 - [ ] On the calibration screen the progress ring is announced as "Calibration progress" with a percentage when you navigate to it.
 - [ ] At about 10 s you hear "Calibration complete. Live dashboard."
-- [ ] When the gauge changes band and holds it for about 1.5 seconds you hear "Confidence band: Suspicious." and later "Confidence band: Alert." You do not hear one announcement per tick.
+- [ ] When the gauge changes band and holds it for about 1.5 seconds you hear "Confidence band: Elevated." and later "Confidence band: Alert." You do not hear one announcement per tick.
 - [ ] At about 26 s the alert interrupts and reads "POSSIBLE AI READING at 89%. Gaze pattern resembles line-by-line reading. Indicator for human review." (the percentage may differ by a point or two).
 - [ ] At about 39 s the POSSIBLE INCONSISTENCY (FOR HUMAN REVIEW) box is announced with both quotes.
 - [ ] At about 40 s you hear "POSSIBLE INCONSISTENCY at 82%. A possible inconsistency coincided with unusual gaze signals. Indicator for human review."

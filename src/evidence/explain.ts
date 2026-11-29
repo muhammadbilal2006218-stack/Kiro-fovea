@@ -1,4 +1,5 @@
 import type { SignalValues } from '../detectors/types';
+import { ALERT_WHY, ALERT_WHY_HELD_AWAY, type AlertKind } from './labels';
 
 export interface ExplainInput {
   type: 'AI_DETECTED' | 'FALSE';
@@ -7,7 +8,31 @@ export interface ExplainInput {
   manual: boolean;
 }
 
-const ON = 0.4;
+/**
+ * A signal counts as active for the explanation when it is above this. The rhythm signal is the number of
+ * line-reading cycles over the detector's full-score count, so it is above this only when at least one cycle
+ * (a slow rightward drift ended by a fast return sweep) was actually seen.
+ */
+export const REASON_ACTIVE = 0.4;
+const ON = REASON_ACTIVE;
+
+const READING_LINE =
+  'Gaze moved steadily from left to right and then swept quickly back, repeatedly, matching line-by-line reading behavior.';
+const HELD_AWAY_LINE = 'Gaze was held away from the camera.';
+
+/** True when the line-reading rhythm was actually present, so the reading wording is allowed. */
+export function readingRhythmActive(signals: Pick<SignalValues, 'rhythm'>): boolean {
+  return signals.rhythm > ON;
+}
+
+/**
+ * The one-sentence reason spoken with an alert. The line-reading wording is used only when the rhythm signal was
+ * active. A POSSIBLE AI READING flag without it says what is left: gaze held away from the camera.
+ */
+export function alertWhy(type: AlertKind, signals: Pick<SignalValues, 'rhythm'>): string {
+  if (type === 'AI_DETECTED' && !readingRhythmActive(signals)) return ALERT_WHY_HELD_AWAY;
+  return ALERT_WHY[type];
+}
 
 /** Plain-English reasons for an event. Wording stays descriptive, never accusatory. */
 export function explain(e: ExplainInput): string[] {
@@ -15,10 +40,11 @@ export function explain(e: ExplainInput): string[] {
   const out: string[] = [];
 
   if (e.type === 'AI_DETECTED') {
-    if (s.rhythm > ON) {
-      out.push(
-        'Gaze moved steadily from left to right and then swept quickly back, repeatedly, matching line-by-line reading behavior.',
-      );
+    if (readingRhythmActive(s)) {
+      out.push(READING_LINE);
+    } else if (s.fixation > ON || s.dwell > ON || s.eyeContact > ON) {
+      // No reading rhythm, so do not describe one. Say only what the signals that are active support.
+      out.push(HELD_AWAY_LINE);
     }
     if (s.fixation > ON) {
       out.push('Gaze rested on one region away from the camera for more than 2 seconds, which can resemble looking at a second screen.');

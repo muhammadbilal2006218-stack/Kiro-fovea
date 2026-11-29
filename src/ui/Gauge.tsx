@@ -8,7 +8,7 @@ interface Props {
   calibrating: boolean;
 }
 
-const BAND_LABEL: Record<Band, string> = { NORMAL: 'NORMAL', SUSPICIOUS: 'SUSPICIOUS', ALERT: 'ALERT' };
+const BAND_LABEL: Record<Band, string> = { NORMAL: 'NORMAL', SUSPICIOUS: 'ELEVATED', ALERT: 'ALERT' };
 const BAND_COLOR: Record<Band, string> = {
   NORMAL: colors.phosphor,
   SUSPICIOUS: colors.amber,

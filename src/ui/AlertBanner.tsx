@@ -1,5 +1,6 @@
 import { formatClock } from '../evidence/annotate';
-import { ALERT_LABEL, ALERT_WHY } from '../evidence/labels';
+import { alertWhy } from '../evidence/explain';
+import { ALERT_LABEL } from '../evidence/labels';
 import type { AlertEvent } from './contract';
 
 /** Text alternative for alerts (aria-live) plus a visible log of the latest ones. */
@@ -11,7 +12,7 @@ export function AlertBanner({ alerts, originMs }: { alerts: AlertEvent[]; origin
       <div role="alert" aria-live="assertive" aria-atomic="true" className="text-sm">
         {last ? (
           <p className="text-crimson">
-            {ALERT_LABEL[last.type]} at {Math.round(last.confidence)}%. {ALERT_WHY[last.type]}
+            {ALERT_LABEL[last.type]} at {Math.round(last.confidence)}%. {alertWhy(last.type, last.signals)}
             {last.manual ? ' (MANUAL SCENARIO)' : ''}
           </p>
         ) : (

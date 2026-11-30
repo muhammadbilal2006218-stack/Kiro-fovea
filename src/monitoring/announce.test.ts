@@ -67,6 +67,11 @@ describe('announcementsFor: only meaningful changes', () => {
     expect(text).toContain(CAMERA_ISSUE_TEXT.permission_denied.message);
   });
 
+  it('does not announce unusable video a second time, because the picture-quality notice already does', () => {
+    const e: MonitorEvent[] = [{ kind: 'incident_opened', incident: inc({ type: 'camera_issue', detail: 'video_unusable' }) }];
+    expect(announcementsFor(e, state(), state())).toEqual([]);
+  });
+
   it('does not announce a closing incident', () => {
     const e: MonitorEvent[] = [{ kind: 'incident_closed', incident: inc({ endMs: 5 }) }];
     expect(announcementsFor(e, state(), state())).toEqual([]);

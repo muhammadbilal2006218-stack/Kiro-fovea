@@ -14,7 +14,8 @@ export function announcementsFor(events: MonitorEvent[], prev: MonitorState, nex
     if (e.kind === 'out_of_frame_alert') out.push(OUT_OF_FRAME_BANNER);
     else if (e.kind === 'incident_opened') {
       if (e.incident.type === 'possible_phone_use') out.push(PHONE_FLAGGED_TEXT);
-      else if (e.incident.type === 'camera_issue' && e.incident.detail) {
+      // The picture-quality notice already announces unusable video, so it is not announced a second time here.
+      else if (e.incident.type === 'camera_issue' && e.incident.detail && e.incident.detail !== 'video_unusable') {
         const t = CAMERA_ISSUE_TEXT[e.incident.detail];
         out.push(`${t.title}. ${t.message}`);
       }

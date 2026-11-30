@@ -44,6 +44,8 @@ import { SessionStore } from './evidence/store';
 import { StripRing, type LatestFrame, type StripFrame } from './evidence/strip';
 import type { EvidenceEvent } from './evidence/types';
 import { getConfig } from './fusion/configStore';
+import { cameraIssueFor, DEFAULT_CHECKS, type InterviewChecks } from './monitoring/checks';
+import { useInterviewMonitoring, type InterviewMonitoring } from './monitoring/useInterviewMonitoring';
 import { Engine, type AlertEvent, type AlertType, type EngineState } from './fusion/engine';
 import type { StripAsset } from './report/buildReport';
 import { loadReport, preloadReport } from './report/loadReport';
@@ -62,7 +64,9 @@ import { EventTimeline } from './ui/EventTimeline';
 import { Gauge } from './ui/Gauge';
 import { IrisScope } from './ui/IrisScope';
 import { LandingScreen } from './ui/LandingScreen';
+import { MonitoringPanel } from './ui/MonitoringPanel';
 import { CompatNotice, ErrorState, InfoNote, QualityNotice, qualityAnnouncement } from './ui/Notices';
+import { OutOfFrameBanner } from './ui/OutOfFrameBanner';
 import { ReportPreview } from './ui/ReportPreview';
 import { SessionTimer, type RunState } from './ui/SessionTimer';
 import { SetupScreen, type SetupSource } from './ui/SetupScreen';
@@ -123,6 +127,8 @@ export default function App() {
   // Opt-in speech analysis, chosen on the setup screen. Session state only (never persisted). Off by default.
   const [speechEnabled, setSpeechEnabled] = useState(false);
   const [stampAlert, setStampAlert] = useState<{ id: string; type: AlertType } | null>(null);
+  // Interview checks (out of frame, possible phone use), chosen on the setup screen. Session state only.
+  const [checks, setChecks] = useState<InterviewChecks>(DEFAULT_CHECKS);
 
   const [demoOn, setDemoOn] = useState(false);
   const [demoPhase, setDemoPhase] = useState('');
@@ -177,6 +183,18 @@ export default function App() {
   const firstScreenRef = useRef(true);
   const prevBandRef = useRef<string | null>(null);
 
+  // Out-of-frame and possible-phone-use checks. They read the tracker output and never change the engine.
+  const monitoring = useInterviewMonitoring({
+    store: storeRef.current,
+    checks,
+    getDetectorConfig: getConfig,
+    announce: setAnnouncement,
+    beep: () => audioRef.current.beep(),
+  });
+  /** A stable handle, so callbacks that must not change identity can reach the monitoring hook. */
+  const monRef = useRef<InterviewMonitoring>(monitoring);
+  monRef.current = monitoring;
+
   // Recover data left from before a reload.
   useEffect(() => {
     const store = storeRef.current;
@@ -185,6 +203,7 @@ export default function App() {
         setSession('ended');
         setRecovered(true);
         setEventCount(store.events.length);
+        monRef.current.refresh();
       }
     });
   }, []);
@@ -316,6 +335,7 @@ export default function App() {
     loopOptsRef.current = null;
     unwatchRef.current?.();
     unwatchRef.current = null;
+    monRef.current.closeOpen();
     stopSpeech();
     stopStream(sessionRef.current?.stream);
     sessionRef.current = null;
@@ -422,6 +442,7 @@ export default function App() {
         setQuality(upd.state);
         setAnnouncement(qualityAnnouncement(upd.state));
         if (upd.state !== 'ok' && upd.from === 'ok') {
+          monRef.current.logIssue('video_unusable');
           // The video just became unusable. Drop what the engine and tracker built up so far, so black or blurry
           // frames cannot add to an alert, and stop any evidence capture that is still pending.
           engineRef.current.reset();
@@ -520,6 +541,7 @@ export default function App() {
           return;
         }
         sessionRef.current = captured;
+        monRef.current.attachStream(captured.stream);
         setHasAudio(captured.hasAudio);
 
         const video = videoRef.current!;
@@ -555,6 +577,7 @@ export default function App() {
         const store = storeRef.current;
         if (originRef.current === null) {
           originRef.current = performance.now();
+          const monitoringMeta = monRef.current.begin(originRef.current);
           await store.setMeta({
             key: 'session',
             startedAt: Date.now(),
@@ -563,6 +586,7 @@ export default function App() {
             degraded: [],
             speech: speechEnabledRef.current ? 'enabled' : 'not-enabled',
             quality: [],
+            monitoring: monitoringMeta,
           });
           setSession('active');
         } else if (store.meta && !store.meta.source.includes(SOURCE_LABEL[source])) {
@@ -592,6 +616,22 @@ export default function App() {
               // is emptied every tick, the same way Resume does it, and the baseline is left alone.
               if (out.baseline) tracker.samples.length = 0;
               else tracker.reset();
+            }
+            try {
+              monRef.current.feed(
+                {
+                  tMs: t,
+                  status: out.status,
+                  sample: out.sample,
+                  faceBoxes: out.faceBoxes,
+                  trackedIndex: out.trackedIndex,
+                  baseline: out.baseline,
+                  videoUsable: !bad,
+                },
+                frame,
+              );
+            } catch {
+              /* the interview checks are extras: never disturb tracking */
             }
             const es = engineRef.current.step({
               nowMs: t,
@@ -633,6 +673,8 @@ export default function App() {
         if (runId !== runIdRef.current) return;
         teardown();
         setPhase('idle');
+        const issue = cameraIssueFor(e);
+        if (issue) monRef.current.logIssue(issue);
         setError(e instanceof CaptureError ? e.message : 'TRACKING FAILED TO START. Reload the page and retry.');
         // Back to setup if nothing was started yet, otherwise back to the session that was already running.
         setScreen(originRef.current !== null ? 'dashboard' : 'setup');
@@ -649,6 +691,7 @@ export default function App() {
     stopSpeech(); // do not keep sending microphone audio to the speech service while paused
     resetQuality(); // the picture check restarts after Resume, and an open bad period is closed now
     setPaused(true);
+    monRef.current.setPaused(true);
     setAnnouncement('Analysis paused. The camera stays on.');
   }, [phase, paused, demoOn, stopSpeech, resetQuality]);
 
@@ -664,6 +707,7 @@ export default function App() {
     startSpeech();
     stopLoopRef.current = startFrameLoop(opts);
     setPaused(false);
+    monRef.current.setPaused(false);
     setAnnouncement('Analysis resumed.');
   }, [paused, startSpeech]);
 
@@ -819,11 +863,17 @@ export default function App() {
           }
         }
       }
+      const incidentImages: Record<string, { dataUrl: string; width: number; height: number }> = {};
+      for (const i of store.incidents) {
+        if (i.snapshot && i.snapshotSize) {
+          incidentImages[i.id] = { dataUrl: await blobToDataUrl(i.snapshot), width: i.snapshotSize[0], height: i.snapshotSize[1] };
+        }
+      }
       // The strip ring is for this session only. Events keep their own crops, the ring and its timers are cleared.
       stripRef.current.clear();
 
       const { buildReport, newCaseId } = reportModule;
-      const caseId = report?.caseId ?? newCaseId();
+      const caseId = report?.caseId ?? meta?.monitoring?.sessionId ?? newCaseId();
       const cfg = getConfig();
       const built = buildReport(
         {
@@ -844,8 +894,10 @@ export default function App() {
           baseline: meta?.baseline ?? null,
           speech: meta?.speech,
           quality: meta?.quality,
+          incidents: meta?.monitoring || store.incidents.length > 0 ? [...store.incidents] : undefined,
+          monitoring: meta?.monitoring,
         },
-        { timelinePng, images, eyeImages, strips },
+        { timelinePng, images, eyeImages, strips, incidentImages },
       );
       setReport({ blob: built.blob, filename: `fovea-${caseId}.pdf`, caseId });
       setPreviewOpen(true);
@@ -872,6 +924,7 @@ export default function App() {
       stripRef.current.clear();
       latestFrameRef.current = null;
       await storeRef.current.wipe();
+      monRef.current.reset();
       originRef.current = null;
       engineRef.current.reset();
       trackerRef.current.reset();
@@ -891,6 +944,7 @@ export default function App() {
       setSpeech({ status: 'idle' });
       if (resetChoices) {
         setSpeechEnabled(false);
+        setChecks(DEFAULT_CHECKS);
         setConsented(false);
         setSetupSource('webcam');
       }
@@ -1061,6 +1115,8 @@ export default function App() {
           onConsentChange={setConsented}
           speechEnabled={speechEnabled}
           onSpeechChange={setSpeechEnabled}
+          checks={checks}
+          onChecksChange={(patch) => setChecks((c) => ({ ...c, ...patch }))}
           cameras={cameras}
           deviceId={deviceId}
           onDeviceChange={setDeviceId}
@@ -1410,6 +1466,20 @@ export default function App() {
             <WhyPanel state={engineState} speechActive={speechEnabled || demoOn} />
           </div>
         )}
+        {isDash && (monitoring.state.status !== 'off' || monitoring.incidents.length > 0) && (
+          <div className="md:col-span-2 lg:col-span-6">
+            <MonitoringPanel
+              state={monitoring.state}
+              incidents={monitoring.incidents}
+              elapsedMs={getElapsedMs()}
+              beepOn={monitoring.beepOn}
+              onBeepChange={monitoring.setBeepOn}
+              onReview={monitoring.review}
+              notesMode={checks.notesMode}
+              objectCheck={checks.objectCheck}
+            />
+          </div>
+        )}
       </main>
 
       <footer className="flex flex-wrap items-center gap-x-6 gap-y-2 pb-2 text-xs text-ink/80">
@@ -1443,6 +1513,8 @@ export default function App() {
 
       {debug && <DebugPanel onClose={() => setDebug(false)} />}
       </div>
+
+      <OutOfFrameBanner visible={monitoring.state.bannerVisible} warnings={monitoring.state.warnings} maxWarnings={monitoring.state.maxWarnings} />
 
       {previewOpen && report && (
         <ReportPreview blob={report.blob} filename={report.filename} onClose={() => setPreviewOpen(false)} />

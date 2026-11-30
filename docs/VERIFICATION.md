@@ -471,3 +471,63 @@ Phase 5 agent run. Method: Edge 158 headless driven over the DevTools protocol b
 | 14, everything that needs a face or the dashboard | NOT RUN. A synthetic stream has no face, so calibration never completes. This covers: no alert, photo or strip while the video is unusable; pressing 1 or 2 doing nothing; the report cover line and flat 0% timeline; Pause and Resume with a notice; the baseline staying; the 5-minute session; frame rate; camera switch; stored-session reload. No browser test covers "no alert or photo or strip during unusable video". Only the classifier and tracker have unit tests. The suppression itself lives in `App.tsx` `process()` and has none. |
 | 14, real-camera numbers, autofocus, shake, fast head movement, Zoom/Teams minimize, DRM window | NOT RUN. Needs hardware. |
 | 14, production bundle has no `[quality]` lines | NOT RUN. |
+| 16, agent run (headless Edge 158, production preview, synthetic camera with no face) | PASS for these only. Setup shows "3. INTERVIEW CHECKS" before "4. CONSENT" with the whole consent notice, and the defaults are the checks on, notes, object check and snapshots off, and an empty candidate ID limited to 60 characters. With the camera denied, the message names the cause. After a later successful start a CAMERA ACCESS DENIED incident is stored at T+00:00, and covering the lens adds a VIDEO UNUSABLE incident at T+00:05. Both are in IndexedDB version 3. No request went to another origin. After a reload, Review stored session lists both in the panel (status NOT RUNNING, warnings 0/5). Clicking "Reviewed, no concern" shows the reviewed text and stores "no_concern". The PDF has "INCIDENTS FOR HUMAN REVIEW" with both incidents, a Session ID equal to the case ID, and no accusing words. Wipe session data empties the incidents store. A version 2 database (one event, a meta record, a timeline) upgrades to version 3 with its data kept, shows no checks panel, and builds a report with no incidents page. |
+| 16, everything else | NOT RUN. A synthetic camera has no face, so calibration never finishes. That means the out-of-frame banner, the counter and the cooldown, the phone-use signals and incidents, snapshots, the beep, a hidden tab and pause could not be tried in a browser. They are covered by unit tests of the pure code only. Also NOT RUN: any real person, phone or camera; the phone-object check (the model file is not in the repository); and a screen reader. |
+
+
+## 16. Interview monitoring (out of frame, possible phone use)
+
+Added after the first verification run. **Nothing in this section has been run on a real person or a real camera.** A headless run with a synthetic camera covered only the items listed in the section 15 row for section 16. Unit tests cover the timers, the cooldown, the combination and repeat rules, the wording and the report page, but the thresholds are starting values chosen on synthetic data. Everything below needs a person, a webcam, and for the last blocks a phone and a screen reader.
+
+Use Chrome or Edge, **Local webcam** (Demo Mode does not run these checks). Tick a box only when you have done the step yourself. If something differs, write one line in section 15.
+
+Setup and consent:
+
+- [ ] Setup shows "3. INTERVIEW CHECKS" before "4. CONSENT". With the checks on, the notice names what is checked (face in the camera view, where you look and how your head is turned, and a phone-shaped object only if ticked), says it all runs in this browser with no video or audio uploaded, says what is saved, says the checks can be wrong, and points to `docs/FALSE_POSITIVES.md`.
+- [ ] Notes mode, the object check, snapshots and the candidate ID start off or empty. Start stays disabled until the consent box is ticked.
+- [ ] With the Network tab open for a whole session with the checks on and the object check off, there are no requests to other sites.
+- [ ] In Demo Mode the section says the checks are not used, and no checks panel appears.
+
+Out of frame:
+
+- [ ] Cover the camera (a hand or a lens cap) for 20 seconds after calibration. The "VIDEO TOO DARK" notice from section 14 appears, the panel says the checks are on hold because the picture is too dark or too blurry, **no** "We can't see you" banner appears, and a CAMERA ISSUE "VIDEO UNUSABLE" incident is listed. The warnings counter does not change.
+- [ ] Step out of frame for 2 seconds and come back. Nothing appears.
+- [ ] Step out of frame for 4 seconds. The banner "We can't see you. Please return to the camera view." appears at the top, the counter shows 1/5, and one beep plays. Click through it: it does not block anything.
+- [ ] Come back. The banner goes away by itself. An OUT OF FRAME incident with the right length is listed, with the hedged reason.
+- [ ] Leave again within 10 seconds of the first alert. The second alert comes only once 10 seconds have passed since the first, and the counter shows 2/5.
+- [ ] Leave six separate times. The counter stops at 5/5, says the limit has been reached, and **the interview carries on**. Nothing ends, locks or fails.
+- [ ] Move so that only half your face is in the picture, or your face sits against an edge, for 4 seconds. It counts as out of frame.
+- [ ] Press the beep switch to "Beep off". The next alert shows the banner and plays no sound.
+- [ ] Switch to another tab for 20 seconds, then come back. No alert, no incident. Step out of frame while the other tab is showing: still no alert.
+- [ ] Press Pause, step out of frame for 10 seconds, press Resume. No alert.
+- [ ] Block the camera in the browser, press Start, and read the message. Later start a session. A CAMERA ACCESS DENIED incident is listed at T+00:00, and the counter did not change.
+- [ ] Unplug a USB camera during a session (or close a laptop privacy shutter). The existing "SIGNAL LOST" message appears and a CAMERA DISCONNECTED (or CAMERA PAUSED) incident is listed.
+- [ ] Make the tracking model fail to load (for example, in a preview build, rename `public/models/face_landmarker.task` in `dist`), press Start, and read the message. Put the file back, start a session, and check a TRACKING MODEL NOT LOADED incident is listed. If you never start a session, nothing is recorded (it is only kept in memory until a session begins).
+
+Possible phone use. Write down in section 15 what happened each time, including when it did **not** alert:
+
+- [ ] Calibrate looking at the screen. Then talk and look around naturally for 2 minutes. No phone-use incident. The status stays "WATCHING".
+- [ ] **Think while looking up** (to the ceiling or up and away) for 5 to 10 seconds, five times. **No incident**, and the status never reaches "A PATTERN IS BUILDING".
+- [ ] Put a phone flat below the camera (on the keyboard or desk). Look at it for about 10 seconds, look back at the screen for 3 seconds, and do it again. The status goes to "A PATTERN IS BUILDING", then a POSSIBLE PHONE USE incident appears after the second episode, once. Its reason says "pattern consistent with reading from a screen" near "a spot below the camera" and ends with "For human review". The signals list shows `gaze` and `head-pose`. Write down how many seconds each part took.
+- [ ] Put the phone beside the laptop, on your right, and repeat. Then on your left. The reason says "beside the laptop". Write down whether it fired, and how much your head turned.
+- [ ] Look down at the keyboard while typing for 30 seconds. Write down whether it flagged. It should not, but typing posture is one of the known false-positive causes.
+- [ ] Look at a second monitor, or at a paper note, in the same repeated way. It can flag. That is why notes mode exists (next step).
+- [ ] Tick "This interview allows notes" and repeat the below-camera test. **No** phone-use incident, and the panel says the phone-use check is off. The out-of-frame check still works.
+- [ ] If the below-camera test never produces a head-pose signal even though your gaze is clearly down, the head pitch sign may be flipped on your camera. Write it in section 15. Do not change the setting without telling the developer.
+- [ ] Mark an incident "Reviewed, no concern". The button shows as pressed, the incident says "Reviewed by the interviewer: no concern.", and the report page says the same. Undo works.
+- [ ] Turn "Save a small snapshot" on. Each OUT OF FRAME and POSSIBLE PHONE USE incident has a small picture in the report (and none with it off). In DevTools, Application, IndexedDB, `fovea-session` (version 3), `incidents`, the pictures are small (longest side 160 px). After more than 10 incidents only the newest 10 keep a picture, and the older ones keep their text.
+- [ ] Object check, **only after the model file has been added** (see `.kiro/specs/interview-monitoring/tasks.md`, item 8): tick it, then hold a phone in view in front of the camera while looking at the screen. No incident (the object alone never fires). Then repeat the below-camera test with the phone in view. The signals list for a phone incident includes `phone-shaped-object`. Compare the frame rate in the telemetry panel with and without the check. Without the model file, ticking it should show a PHONE-OBJECT CHECK UNAVAILABLE incident and nothing else should change.
+
+Report, reload and wipe:
+
+- [ ] End the session. The PDF has an "INCIDENTS FOR HUMAN REVIEW" page after the event pages, with the settings lines, each incident with time, length, signals, reason and review state, and a pointer to `docs/FALSE_POSITIVES.md`. The Session ID on that page is the report's case ID. No page or panel says or implies the candidate cheated.
+- [ ] Reload the page. The incidents are listed again in the panel, and a rebuilt report includes them.
+- [ ] Press Wipe session data. In DevTools the `incidents` store is empty, and the panel is gone.
+
+Screen reader and keyboard (NVDA with Chrome, or Narrator with Edge):
+
+- [ ] The out-of-frame sentence is read once when the banner appears, and "Camera view restored." once when it goes away. It is not read every second.
+- [ ] A POSSIBLE PHONE USE flag is announced once as "Possible phone use flagged for human review." and never as a finding. A camera problem is announced once with what to do.
+- [ ] The panel's status text is not read out as it changes. Moving to it with the reading keys reads the current status, the counter and the incident list.
+- [ ] The incident list can be reached with Tab, and each "Reviewed, no concern" and the beep button can be used with Enter or Space. The timeline picture has a text alternative.
+- [ ] The Setup checkboxes and the candidate ID box can be reached and used from the keyboard, and the consent notice is read in order.

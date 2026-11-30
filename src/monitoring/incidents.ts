@@ -1,5 +1,16 @@
 import type { CameraIssueKind, Incident, IncidentType, SignalStrength } from './types';
 
+export const MONITORING_CONSENT_TITLE = 'INTERVIEW CHECKS';
+
+/** Shown on the Setup screen before monitoring starts. It lists exactly what is checked and what is saved. */
+export const MONITORING_CONSENT: string[] = [
+  'While the interview runs, Fovea checks whether your face is in the camera view, where you are looking and how your head is turned, and, only if the interviewer ticked it, whether a phone-shaped object appears in the picture.',
+  'All of it runs on this computer, in this browser. No video or audio is uploaded, and none is recorded for these checks.',
+  'What is saved on this device: a short record of each flagged moment (the time, the type and a plain-English reason), and a small low-resolution picture of that moment only if the interviewer ticked that option. Wipe session data deletes all of it.',
+  'The checks can be wrong. A flagged moment is only a prompt for a person to look. It never ends, fails or rejects an interview.',
+];
+
+export const MONITORING_FALSE_POSITIVE_NOTE = 'Common reasons for a false alert are listed in docs/FALSE_POSITIVES.md.';
 /** Shown to the candidate. It never accuses and never blocks. */
 export const OUT_OF_FRAME_BANNER = "We can't see you. Please return to the camera view.";
 

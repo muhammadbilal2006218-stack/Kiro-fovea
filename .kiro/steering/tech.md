@@ -48,3 +48,5 @@ With speech analysis off, no network requests after the model files load. With s
 ## Optional object detector
 
 The optional phone-object check uses the MediaPipe ObjectDetector with a `.tflite` model bundled under `public/models/` and the same local WASM files as the face model. Nothing is loaded from a CDN. The loader is `src/monitoring/objectLoader.ts`. It calls no network API itself, so `npm run check:network` still passes, and it is the second place that asks MediaPipe to read a model file. It runs about once a second, only when the user ticks the option, and failure to load it never stops the session.
+
+**Status:** the loader and the wrapper exist and are tested with a fake detector. The model file `public/models/efficientdet_lite0.tflite` is **not in the repository yet**. Until it is added, ticking the option logs a "phone-object check unavailable" camera issue and the other checks carry on.

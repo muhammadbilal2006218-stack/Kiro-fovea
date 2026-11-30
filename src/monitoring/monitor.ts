@@ -111,8 +111,9 @@ export class InterviewMonitor {
     this.originMs = originMs;
   }
 
-  setCandidateId(id: string | null): void {
-    this.opts = { ...this.opts, candidateId: id };
+  /** Set the ids written into each incident. Call this before begin() for a new session. */
+  setSession(sessionId: string, candidateId: string | null): void {
+    this.opts = { ...this.opts, sessionId, candidateId };
   }
 
   reset(): void {

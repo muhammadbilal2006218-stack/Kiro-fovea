@@ -378,20 +378,72 @@ Other states:
 
 Write one line per failed or surprising step. Leave it empty if nothing went wrong.
 
-Phase 5 agent run. Method: Edge 158 headless driven over the DevTools protocol by a throwaway script (not in the repo). Offline was emulated in the browser (`Network.emulateNetworkConditions`), not by switching Wi-Fi off. The webcam was a synthetic canvas stream with no face. Nothing below was done on a real camera, with a screen reader, or by a person. No checkbox in this file was ticked. Status key: PASS (agent, headless, synthetic), FAIL, NOT RUN (reason).
+Phase 5 agent run. Method: Edge 158 headless driven over the DevTools protocol by throwaway scripts (not in the repo), against the production preview build (and the dev server for section 14). Offline was emulated in the browser (`Network.emulateNetworkConditions`), not by switching Wi-Fi off. The webcam was a synthetic canvas stream with no face, and most runs used Demo Mode. Key presses were sent as real key events. Nothing below was done on a real camera, with a screen reader, in a PDF viewer, or by a person. No checkbox in this file was ticked. Status key: PASS (agent, headless, synthetic), PARTLY, FAIL, NOT RUN (reason). "DOM text" means the text in the page's live regions was read. It does not mean a screen reader read it out.
 
 | Section and step | What happened |
 |---|---|
 | 5.1 | PASS. On Landing and Setup the only requests were `index-*.js`, `index-*.css`, two fonts and the favicon. No `buildReport-*.js`. |
 | 5.2 | PASS. After Start demo, `/assets/buildReport-*.js` was in the request list within 1.5 s, with no message on screen. |
-| 5.3 | PASS. The request list had 7 entries before the report and 7 after. All same-origin, none outside. |
-| 5.4, 5.5 | PASS with a caveat. Offline was set about 3 s into the demo with the builder already loaded. The report preview opened and a valid PDF (`%PDF-1.3`, 6 pages, 1.98 MB) was read back from the preview frame. The script pressed End session + report at about 25 s instead of waiting for the demo's own end. The online run (5.1 to 5.3) did open the report by itself. |
+| 5.3 | PASS. The request list had 7 entries before the report and 7 after. All same-origin. |
+| 5.4, 5.5 | PASS with a caveat. Offline was set about 3 s into the demo with the builder already loaded. The report preview opened and a valid PDF (`%PDF-1.3`, 6 pages, 1.98 MB) was read back from the preview frame. The script pressed End session + report at about 25 s instead of waiting for the demo's own end. The online run did open the report by itself. |
 | 5.6, 5.7 | PASS with a caveat. The builder file was blocked by URL (`Network.setBlockedURLs`), not by Offline throttling. No message during the demo. The script pressed End session + report at about 27 s. REPORT BUILDER NOT LOADED appeared with a Try again button. The 60 s timing was not observed. |
-| 5.8 | PARTLY. After unblocking, Try again opened the report. That the browser's `online` event starts a `buildReport-*.js` request by itself was NOT verified (the script sent a synthetic `online` event and did not inspect the request list). The report did not open by itself, which matches the step. |
+| 5.8 | PARTLY. After unblocking, Try again opened the report. That the browser's `online` event starts a `buildReport-*.js` request by itself was NOT verified. |
 | 5.9 | NOT RUN. Needs a real webcam session and the model. |
 | Network, speech off (asked for in the brief) | PASS for the demo run: 7 resource entries, all same-origin. Limit: this is the page's resource list, not a full network log. Webcam path not run. |
-| 12.* (eye evidence in the PDF) | PDF content only. The online demo PDF has 8 pages and 16 embedded images. Layout, close-up framing, arrow position and the look of strips were NOT RUN (no PDF viewer in headless). Close-up padding is covered by unit tests only. |
-| 13.* (wording) | PASS for text found in the PDF: title is "Fovea gaze observation report FOV-...". "dossier", "guilty", "fraud", "lying", "SUSPICIOUS" do not appear. "cheat" appears only inside "not proof of deception or cheating". "Elevated" appears. UI wording on every screen, speech handling and the 18 items as written were NOT RUN. |
+| 8.1 | PASS. Tab reached BEGIN SETUP then TRY DEMO MODE. Every stop had a non-empty outline or box-shadow. Whether the ring looks clearly visible was not judged. |
+| 8.2 | PASS. Enter on Try demo mode: focus on the SETUP heading, title "Setup \| Fovea". |
+| 8.3 | PARTLY. Entering Setup through Try demo mode selects the demo source, so the walk was: source radios, consent checkbox, Back, footer checkbox. The speech checkbox is disabled in demo and was skipped. Start was skipped while disabled, and "Confirm that all participants agree" stayed on screen. ArrowRight twice moved the selection to Demo mode. Space ticked consent, and Start then took focus. The webcam-source stops (camera select, Check camera, speech checkbox) were NOT RUN. |
+| 8.4 | PASS. Enter on Start demo: focus on CALIBRATING BASELINE, title "Calibrating baseline \| Fovea". Cancel was the first Tab stop. |
+| 8.5 | PASS. Dashboard: focus on the FOVEA heading, title "Dashboard \| Fovea". |
+| 8.6 | PASS. From the start of the page the first Tab stop was "Skip to live panels". Enter moved focus to `main#live-main`. |
+| 8.7 | PARTLY. In Demo Mode the Tab order was End session + report, Exit demo, Wipe session data, Sound, Why?, two footer checkboxes. Start, Pause and Preview report are disabled in demo and were skipped. Enter on End session opened the preview. Enter on Wipe opened the confirmation. Start, Pause and Preview report were NOT RUN. |
+| 8.8 | PASS. Wipe opened a confirmation (CONFIRM WIPE and CANCEL). Escape closed it and focus returned to the Wipe button. |
+| 8.9 | PASS. D opened the panel and focus moved to "CLOSE (D)". ArrowRight twice moved the first slider from 0.85 to 0.87 (set back afterwards). Escape closed the panel and focus returned to the Sound button that had it before. |
+| 8.10 | PASS. M toggled SOUND ON and SOUND OFF. Key 1 raised a POSSIBLE AI READING at 91% marked "(MANUAL SCENARIO)" about 4 s later. Key 2 raised the POSSIBLE INCONSISTENCY stamp about 1 s later. |
+| 8.11 | PASS. With "Single-key shortcuts" unticked (Space on the checkbox), M, D, 1 and 2 did nothing. Ticked again, M worked. |
+| 8.12 | PASS in the DOM. Unticking "CRT effects" took the page from 2 overlay elements to 0. How it looks was not viewed. |
+| 8.13 | PARTLY, and surprising. When the report opened, focus was on Close. In Edge headless, Tab went Close, then the preview frame, and after that focus ended on the document body. Download PDF was not reached in 8 Tab presses, and Escape did nothing while focus was on the body. This matches the known limit in the README (the PDF frame is outside the focus trap), but headless Edge has no browser toolbar, so it is not conclusive. When the preview was opened with End session and closed with Escape, focus landed on the body, because the End session button that had focus is disabled once the session ends. A keyboard user loses their place. |
+| 8.14 | PARTLY. All 25 or so stops on Landing, Setup, Calibration and the dashboard had a ring. The preview frame had none, and focus on the body is invisible. |
+| 8.15 | NOT RUN. Needs two faces. |
+| 9.1 | PARTLY. DOM only: focus moved to the heading on each screen change (SETUP, CALIBRATING BASELINE, FOVEA). Whether a screen reader reads them was NOT RUN. |
+| 9.2 | PARTLY. DOM only: the ring is `role=progressbar`, label "Calibration progress", value 15 at the time read. |
+| 9.3 | PASS (DOM text). A polite region got "Calibration complete. Live dashboard." at 10.1 s. |
+| 9.4 | PASS (DOM text). "Confidence band: Elevated." at 21.0 s and "Confidence band: Alert." at 24.6 s. Later changes were announced at 31.5 s (Elevated), 35.9 s (Normal), 40.8 s (Alert), 51.2 s (Elevated) and 57.7 s (Normal). Eight band announcements in 60 s, not one per tick. |
+| 9.5 | PASS (DOM text). Assertive region at 26.6 s: "POSSIBLE AI READING at 89%. Gaze pattern resembles line-by-line reading. Indicator for human review." |
+| 9.6 | PARTLY. The transcript showed both quotes at 39.0 s. The box is `role="alert"` in `TranscriptPanel.tsx`. My region log recorded the transcript region and not the box itself, so the announcement of the box was not confirmed. |
+| 9.7 | PASS (DOM text). Assertive region at 40.0 s: "POSSIBLE INCONSISTENCY at 82%. A possible inconsistency coincided with unusual gaze signals. Indicator for human review." |
+| 9.8, 9.9, 9.10 | NOT RUN. The timeline text list and the gauge's accessible name were not read from the DOM. Pause and Resume need a live webcam. |
+| 9.11 | Surprising. Two polite `role=status` regions change very often, with no screen reader to show what happens. The calibration line "MEASURING BASELINE n%" changed about every 0.1 s (about 100 updates in 10 s). The amber demo note "... (21%)" changed about every 0.6 s for the whole 60 s (about 100 updates). A screen reader may read many of these and drown out other announcements. Check this first when you run section 9. An sr-only status region also showed "IDLE" at the end of the session. |
+| 12.1 to 12.7 (close-up alignment, arrow direction, caption side, edge of frame, covered camera, handedness, CV harness) | NOT RUN. Need a real face and webcam, or the CV branch harness. |
+| 12.8 (strip) | PARTLY. The Demo PDF shows five labels on each event page: "-4.5 s BEFORE, -2.5 s BEFORE, DURING, +2.0 s AFTER, +4.0 s AFTER" on event 1 and "-4.0 s, -2.0 s, DURING, +2.0 s, +4.0 s" on event 2. The crops themselves were not viewed (no PDF viewer). |
+| 12.9, 12.10 (after crops with a short or paused ending) | NOT RUN. |
+| 12.11 | PASS. In the Demo PDF the gaze summary is page 3, right after the observation summary. Direction times add to 49 s against 50 s observed gaze time. Percentages add to 99. Both are rounding. |
+| 12.12 | NOT RUN. Needs a person looking away for a known time. |
+| 12.13 | PASS (text). Both ratios are printed (0.66 and 1.00) with "A difference between the two numbers is a description, not a finding." |
+| 12.14 | PARTLY. The page has the UP, DOWN, SUBJECT'S LEFT and SUBJECT'S RIGHT labels and a legend that names the dashed away box and the red dots. The dots and box were not viewed. A unit test covers the up and down mapping. |
+| 12.15 | NOT RUN. Needs a session with no face found. |
+| 12.16 | PASS (text). The away-limits note (14 deg sideways, 12 deg up or down) is under the breakdown. |
+| 12.17 | NOT RUN. Needs a person looking down and up. |
+| 12.18 | PARTLY. Event 1's REASON is the reading-pattern line, which matches its strongest signal (reading pattern 59.5 pts). The full list is on the page. Event 2 was not checked. |
+| 12.19, 12.20 | NOT RUN. Need a live session (frame rate, memory) and more than 25 events. |
+| 12.21 | PASS. After a reload, Review stored session offered the stored session. Its button for the report is End session + report (Preview report stays disabled until it is built). It built a 7-page PDF that includes GAZE SUMMARY and "MANUAL SCENARIO" for the forced event. |
+| 12.22 | PASS. After Wipe session data and CONFIRM WIPE, the IndexedDB `fovea-session` (version 2) had `events`, `gaze`, `meta` and `timeline` all at 0 records, and the screen went back to SETUP. |
+| 12.23 | NOT RUN for layout (no PDF viewer). Text only: the PDF says eye images stay on this device only and are removed by Wipe session data. |
+| 13.1 (stamp width) | PASS. POSSIBLE INCONSISTENCY at 1280, 640 and 360 px wide: the stamp box sat inside the video stage each time, wrapped onto two lines (screenshots for 1280 and 360), and was not cut off. |
+| 13.2 | PARTLY. Both alert strings above match the step (DOM text). `Stamp.tsx` is `aria-hidden`. A real screen reader was NOT RUN. |
+| 13.3 | PARTLY. The event heading reads "EVENT 1: POSSIBLE AI READING". The stamp inside the photo's footer is part of the image and was not viewed. |
+| 13.4 | PASS. None of "AI DETECTED", "FALSE", "forensic", "integrity", "suspicious", "dossier" or "left to right" appeared on Landing, Setup (webcam and demo), the dashboard in Demo Mode, or in the Demo PDF text. |
+| 13.5 | NOT RUN in the browser. The heading text is a constant covered by a unit test. |
+| 13.6 | PARTLY. The Demo PDF has "in one direction" and "at least 2 times" and no "left to right". The single-cycle wording ("at least once") was NOT RUN. |
+| 13.7 | PASS (text). The methodology says "repeated slow drifts of the gaze in one direction". |
+| 13.8 | PARTLY. "Elevated" is in the PDF and the announcement. "Suspicious" does not appear. I did not read the word on the gauge face. |
+| 13.9 | PASS for the PDF metadata text: "Fovea gaze observation report FOV-...", no "dossier". Not viewed in a PDF viewer. |
+| 13.10 | PASS. Label reads "Enable speech analysis (may send mic audio to your browser's speech service)". |
+| 13.11 | PARTLY. Landing and Setup each say nothing is uploaded, that Chrome and Edge may send audio, and that photos and reports stay on the device and are removed by Wipe session data. The note shown while listening was NOT RUN (needs speech on). |
+| 13.12 | PASS (text). The last PDF page is PRIVACY AND DATA HANDLING and says the same three things. |
+| 13.13 | PASS. Setup shows "Recognition uses your browser language." |
+| 13.14 | PARTLY. With the speech API removed: unticked shows no message on Landing or Setup. Ticked, Setup shows "Speech recognition is not available in this browser. Analysis will use visual signals only." The dashboard notice was NOT RUN. |
+| 13.15 to 13.18 | NOT RUN. Need a real webcam and microphone (prompts, one capture, no prompt when unticked). In the Demo PDF the cover line is "Speech analysis: not used (demo mode)". The enabled and "not enabled (by choice)" lines were not seen. |
 | 14, no false notice (dim, light off 0.9 s, hand over lens 1 s) | PASS on a synthetic scene during calibration. Dim picture (brightness 59.7, contrast 9) gave no notice. Dark for 0.9 s and for 1.0 s gave no notice. |
 | 14, lens covered | PASS during calibration. VIDEO TOO DARK appeared 2.1 s after covering (brightness 4, contrast 0). Panel read "ON HOLD: waiting for usable video". NO SUBJECT was not shown. No sound was checked. The live region held "Video too dark. Analysis is on hold...". |
 | 14, uncovered | PASS. Notice cleared 1.3 s after uncovering. Live region then read "Video quality is back to normal. Analysis continues." Whether the ring restarts from 0 and runs 10 s was NOT checked (a face-less stream never completes calibration). |
@@ -402,5 +454,3 @@ Phase 5 agent run. Method: Edge 158 headless driven over the DevTools protocol b
 | 14, everything that needs a face or the dashboard | NOT RUN. A synthetic stream has no face, so calibration never completes. This covers: no alert, photo or strip while the video is unusable; pressing 1 or 2 doing nothing; the report cover line and flat 0% timeline; Pause and Resume with a notice; the baseline staying; the 5-minute session; frame rate; camera switch; stored-session reload. No browser test covers "no alert or photo or strip during unusable video". Only the classifier and tracker have unit tests. The suppression itself lives in `App.tsx` `process()` and has none. |
 | 14, real-camera numbers, autofocus, shake, fast head movement, Zoom/Teams minimize, DRM window | NOT RUN. Needs hardware. |
 | 14, production bundle has no `[quality]` lines | NOT RUN. |
-| 8.* (keyboard) | NOT RUN. |
-| 9.* (screen reader) | NOT RUN. Only the live-region text for the quality notice was read from the page (see above). That is not a screen-reader test. |

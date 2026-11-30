@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Node ${{ matrix.node-version }}
+    runs-on: ubuntu-latest
+    strategy:
+      # Let both Node versions finish, so one failure does not hide the other.
+      fail-fast: false
+      matrix:
+        node-version: [18, 20]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      # Each check runs even if an earlier one failed, so one run shows every failure.
+      - name: Test
+        if: ${{ !cancelled() }}
+        run: npm test
+
+      - name: Type-check
+        if: ${{ !cancelled() }}
+        run: npm run lint
+
+      - name: No network APIs outside the model loader
+        if: ${{ !cancelled() }}
+        run: npm run check:network
+
+      - name: No raw colors outside the token file
+        if: ${{ !cancelled() }}
+        run: npm run check:tokens
+
+      - name: Build
+        if: ${{ !cancelled() }}
+        run: npm run build

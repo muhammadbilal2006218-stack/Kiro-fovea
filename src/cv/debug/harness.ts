@@ -264,13 +264,19 @@ engine.onObservation((o: FrameObservation) => {
   ui.detect.textContent = d.mean === null ? 'n/a' : `${d.mean.toFixed(1)} / ${d.p95?.toFixed(1)}`;
   recorder?.addFrame(o.calibration.complete, o.faceCount);
 });
+/** A number with fixed decimals, or "n/a" if it is not finite. */
+const fixed = (n: number, digits: number): string => (Number.isFinite(n) ? n.toFixed(digits) : 'n/a');
+
 engine.onFrame((f) => {
-  // Raw sign test: tracker ah (camera-image convention) next to the facade's subject-view x.
-  const rawAh = f.track.sample && Number.isFinite(f.track.sample.ah) ? f.track.sample.ah : null;
+  // Raw sign test: tracker ah (camera-image convention) next to the facade's subject-view x, then the
+  // vertical parts: av = head pitch + iris offset. "iris y" is the tracker's unitless iris offset (-1 up
+  // to 1 down, 18 deg per unit), so the "=" shows which term carries the sign, not an exact sum.
+  const s = f.track.sample;
+  const rawAh = s && Number.isFinite(s.ah) ? s.ah : null;
   ui.signTest.textContent =
-    rawAh === null || lastX === null
+    !s || rawAh === null || lastX === null
       ? 'n/a (no face)'
-      : `ah ${rawAh.toFixed(1)} | x ${lastX.toFixed(1)}  (look to YOUR right: x should go positive; on an unmirrored camera ah goes negative)`;
+      : `ah ${rawAh.toFixed(1)} | x ${lastX.toFixed(1)} | av ${fixed(s.av, 1)} = pitch ${fixed(s.pitch, 1)} + iris y ${fixed(s.gy, 2)}  (look to YOUR right: x should go positive; on an unmirrored camera ah goes negative)`;
   const c = ui.overlay;
   const v = ui.video;
   if (c.width !== v.videoWidth) c.width = v.videoWidth;

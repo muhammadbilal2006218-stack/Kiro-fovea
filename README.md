@@ -13,14 +13,16 @@ Built for the Kiroween Hackathon, exclusively in Kiro IDE.
 
 ## Quick start
 
-Requires Node.js 18 or newer and Chrome or Edge on desktop.
+Requires Node.js 18 or newer (the checks recorded in this repo ran on Node 26) and a desktop browser.
+
+**Supported browsers:** Chrome and Edge on desktop. Other browsers get a compatibility notice. Edge is the only one used for the checks recorded in [docs/VERIFICATION.md](docs/VERIFICATION.md).
 
 ```bash
 npm install
 npm run dev
 ```
 
-Open the printed URL. On the landing page choose **Try demo mode**, tick the consent box on the setup screen, and press **Start demo**. The demo needs no camera or microphone and runs the whole flow in about 60 seconds. See [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md).
+Open the printed URL. On the landing page choose **Try demo mode**, tick the consent box on the setup screen, and press **Start demo**. The demo needs no camera or microphone and runs the whole flow in about 60 seconds. The 2-minute talk track is in [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md), and a finished example report (simulated data) is at [docs/example-report-demo.pdf](docs/example-report-demo.pdf).
 
 For the live paths, choose **Local webcam** or **Zoom / Teams capture** (share a window or a tab) on the setup screen.
 
@@ -28,7 +30,7 @@ Other commands:
 
 | Command | What it does |
 |---|---|
-| `npm test` | Runs the Vitest suite (262 tests at the time of writing). |
+| `npm test` | Runs the Vitest suite once (359 tests in 19 files at the time of writing). To rerun on every save, use `npx vitest`. |
 | `npm run lint` | Type-checks with `tsc --noEmit`. |
 | `npm run check:network` | Fails if `fetch`, `XMLHttpRequest`, `WebSocket`, `sendBeacon` or `EventSource` appear in `src/` outside the model loader. |
 | `npm run check:tokens` | Fails if a raw hex color appears outside `src/theme/tokens.ts`. |
@@ -142,7 +144,7 @@ Kiro hooks have no commit trigger, so the commit-time check is a git hook. Enabl
 .kiro/{specs,steering,hooks}
 public/models/        face_landmarker.task and WASM (same origin, no CDN)
 scripts/              check-no-network.mjs, check-tokens.mjs
-docs/                 DEMO_SCRIPT.md, VIDEO_OUTLINE.md, VERIFICATION.md
+docs/                 DEMO_SCRIPT.md, VIDEO_OUTLINE.md, VERIFICATION.md, example-report-demo.pdf
 src/
   capture/            sources, frame loop, FPS governor, face select, compatibility
   tracking/           model loader, features, blink, saccades, baseline, overlay, tracker

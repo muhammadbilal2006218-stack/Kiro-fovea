@@ -255,6 +255,10 @@ Alignment and gaze direction (real webcam):
 - [ ] Move your face to the edge of the frame and trigger an event. The close-up is still produced or is replaced by "Eye close-up not available for this event". The alert and the full photo are not affected, and nothing throws in the console.
 - [ ] Cover the camera or turn away, then trigger an event with **1**. The event is still stored, with the notice instead of a close-up.
 
+Handedness of the arrow and the caption:
+
+- [ ] In a close-up the arrow is drawn on the picture exactly as the camera saw it, while the caption is in the subject's own view. On an unmirrored webcam, look clearly to YOUR left. The caption says "toward the subject's left" and the arrow points toward the RIGHT of the picture. Check that this reads sensibly, and decide whether a one-line note on the page would help a reviewer.
+- [ ] If you have the CV branch's debug harness (`feat/cv`, "Raw sign test" row), look to your own right. The harness should show `x` positive and `ah` negative, and the PDF caption and the plot should say the subject's right. If they disagree, write it in the results log.
 Before / during / after strip:
 
 - [ ] On an event, the strip shows up to five small crops labeled about -4.0 s, -2.0 s, DURING, +2.0 s and +4.0 s. They show the eye region at those moments. Offsets can differ by up to a second, because the labels use the real capture times.

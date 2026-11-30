@@ -48,7 +48,7 @@ Per check, over the last `analysisWindowMs` (default 6000):
 | gaze.repeat | glances (off-screen runs of at least `minGlanceMs`) whose centroid is within `sameSpotDeg` of the most common spot, over `repeatGlanceWindowMs`; `(n - 1) / (fullGlances - 1)` |
 | gaze.rhythm | direction-neutral line cycles (slow swing then quick opposite swing), max over the two signs, `cycles / fullCycles` |
 | gaze | weighted mean of the four parts (`gazeParts` weights) |
-| headPose | pitch down from the resting pitch (learned during calibration) x mean(head still, iris fixed) |
+| headPose | the larger of pitch down and head turned away, each from the resting pose learned during calibration, x geometric mean of (head still, iris fixed) |
 | object | best "cell phone" confidence in the last `objectHoldMs`, or 0 |
 
 Pitch: positive is down, as for `av` (gaze-convention.md). The sign of head pitch has not been checked on a real face, so `invertPitch` exists in the config.

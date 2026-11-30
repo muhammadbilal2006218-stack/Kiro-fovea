@@ -62,7 +62,7 @@ Keys on the dashboard: **1** and **2** force a manual POSSIBLE AI READING or POS
 
 | Signal | Meaning |
 |---|---|
-| Line-reading rhythm | Slow left-to-right drifts, each ended by a fast return sweep, inside a sliding 8 s window. |
+| Line-reading rhythm | Slow drifts of the gaze in one direction, each ended by a fast return sweep, inside a sliding 8 s window. |
 | Off-camera fixation | Gaze held away from the screen for more than 2.5 s in one region. |
 | Eye-contact drop | Less time on screen than this person's own baseline. |
 | Sweep regularity | Return sweeps spaced very evenly. |
@@ -222,6 +222,7 @@ The manual steps that would verify each row are in [docs/VERIFICATION.md](docs/V
 - Thresholds are tuned on synthetic gaze data. Expect to adjust them with the **D** panel on real faces.
 - All analysis runs on the main thread. There is no worker, and the offscreen frame is a detached canvas, not `OffscreenCanvas`.
 - Contradiction detection is keyword based and can miss context or flag harmless corrections.
+- Which direction counts as the reading drift has not been checked on real data. The detector looks for a slow drift in one fixed direction followed by a fast return, and that direction may be mirrored for left-to-right text (see the known issue in .kiro/steering/gaze-convention.md). The report and its explanations therefore say "in one direction" and never name a side. Each event caption shows the reason behind the strongest signal, and the full list of reasons is on the same page.
 - Speech recognition hears only the microphone. In Zoom/Teams mode the remote speaker is transcribed only if their audio reaches the microphone, for example through speakers.
 - Chrome shares audio only when a tab is shared. Window sharing has no audio, and with speech analysis on the app says so.
 - Pause keeps the camera on. Resuming clears the live engine state and the recent sample buffer, so claim history (for contradictions) and the alert cooldown restart after a pause. Pause is not available in demo mode.

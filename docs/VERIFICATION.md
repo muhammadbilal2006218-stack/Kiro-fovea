@@ -269,6 +269,12 @@ Gaze summary page:
 - [ ] The scatter plot shows dots around the center, a dashed box for the away limits, and red dots near flagged moments. The subject's right is on the right of the plot.
 - [ ] A session with no face found for its whole length (cover the camera after calibrating) prints "No gaze data was recorded in this session." instead of an empty chart.
 
+Direction wording and the caption:
+
+- [ ] Under the direction breakdown a small note says LEFT, RIGHT, UP and DOWN count only gaze within the away limits (14 deg sideways, 12 deg up or down), and that anything beyond them is counted as AWAY.
+- [ ] Look clearly down at the keyboard for a few seconds, then clearly up at the ceiling. In the scatter plot the downward dots sit below the centre, next to the DOWN label, and the upward dots sit above it, next to UP. If they are the other way round, write it in the results log (the sign of head pitch has not been checked on a real face).
+- [ ] On an event page the caption's REASON is the strongest cause (for example the held-away gaze), not simply the first line of the list below it. The full list of reasons is still on the page.
+
 Cost, caps and wipe:
 
 - [ ] While running a live session, watch the FPS shown on the dashboard. It does not drop below the usual 30 (or 15 on a slow machine) when a strip crop is taken every 2 seconds. Memory in DevTools stays flat over a few minutes. This was reasoned about and not measured.
@@ -288,6 +294,12 @@ Labels and announcements:
 - [ ] The event photo in the PDF is stamped with the same label in its footer, and the event page heading reads "EVENT 1: POSSIBLE AI READING".
 - [ ] Nowhere on the Landing, Setup, dashboard or PDF do the words "AI DETECTED", "FALSE", "forensic" or "integrity" appear as a label or title.
 - [ ] The contradiction box on the transcript panel is headed POSSIBLE INCONSISTENCY (FOR HUMAN REVIEW).
+
+Reading wording:
+
+- [ ] No event page, caption or methodology text says "left to right". The reading sentence says the gaze drifted slowly "in one direction" and swept back, "at least once" for a single cycle and "at least N times" for more.
+- [ ] The methodology page says "repeated slow drifts of the gaze in one direction".
+- [ ] The middle band is called Elevated on the gauge, in the band-change announcement and in the PDF, and the word Suspicious appears nowhere on screen or in the PDF.
 
 Privacy wording:
 

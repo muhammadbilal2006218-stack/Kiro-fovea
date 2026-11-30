@@ -36,7 +36,8 @@ describe('explain', () => {
       contradiction: null,
       manual: false,
     });
-    expect(out.join(' ')).toMatch(/left to right/);
+    expect(out.join(' ')).toMatch(/drifted slowly in one direction/);
+    expect(out.join(' ')).not.toMatch(/left.to.right/i);
     expect(out.join(' ')).toMatch(/line-by-line reading/);
   });
   it('quotes both contradicting statements', () => {
@@ -121,7 +122,8 @@ describe('PDF report', () => {
     expect(raw).toContain('T+00:42');
     expect(raw).toContain('T+01:11');
     // jsPDF wraps long lines, so assert on a fragment that sits on one line.
-    expect(raw).toContain('line-by-line reading behavior');
+    expect(raw).toContain('line-by-line');
+    expect(raw).not.toContain('left-to-right');
     expect(raw).toContain('I have 8 years of Python.');
   });
 
@@ -257,7 +259,7 @@ describe('PDF eye evidence', () => {
     expect(raw.match(/CONFIDENCE 78\.4%/g)!.length).toBeGreaterThanOrEqual(2);
     expect(raw.match(/CONFIDENCE 81\.9%/g)!.length).toBeGreaterThanOrEqual(2);
     expect(raw).toContain('GAZE: directed away');
-    expect(raw).toContain('REASON: Gaze moved steadily');
+    expect(raw).toContain('REASON: Gaze drifted slowly');
   });
 
   it('shows the before / during / after strip under the event when it exists', async () => {
@@ -424,7 +426,7 @@ describe('PDF video quality line', () => {
 describe('explain: the line-reading wording needs an active rhythm signal', () => {
   const ai = (over: Partial<typeof ZERO_SIGNALS>, manual = false) =>
     explain({ type: 'AI_DETECTED', signals: { ...ZERO_SIGNALS, ...over }, contradiction: null, manual });
-  const READING = /line-by-line|left to right/;
+  const READING = /drifted slowly|line-by-line/;
 
   it('uses the line-reading sentence when the rhythm is active, even for a single cycle (rhythm 0.5)', () => {
     for (const rhythm of [0.5, 1]) {
@@ -505,13 +507,13 @@ describe('PDF: reasons without a reading rhythm, the Elevated band and the priva
   it('does not say line reading on an event page when the rhythm was not active', async () => {
     const text = await raw({ ...base, events: [noRhythm('ev-1', 42000, 78.4)] });
     expect(text).toContain('Gaze was held away from the camera.');
-    expect(text).not.toContain('line-by-line reading behavior');
+    expect(text).not.toContain('drifted');
     expect(text).not.toContain('swept quickly back');
   });
 
   it('still says line reading when the rhythm was active', async () => {
     const text = await raw({ ...base, events: [sampleEvent('ev-1', 'AI_DETECTED', 42000, 78.4)] });
-    expect(text).toContain('line-by-line reading behavior');
+    expect(text).toContain('drifted');
     expect(text).not.toContain('Gaze was held away from the camera.');
   });
 

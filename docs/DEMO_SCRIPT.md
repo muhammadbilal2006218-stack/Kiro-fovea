@@ -17,7 +17,7 @@ This runs Demo Mode, which needs no camera, no microphone and no second person. 
 | 0:00-0:10 | The calibration screen: a progress ring fills from 0% to 100%, with a "SIMULATED SUBJECT" label. | "For 10 seconds Fovea learns this person's own blink rate and gaze spread. Every threshold is relative to that. No scores or alerts yet." |
 | 0:10 | The dashboard appears on its own. The gauge is in the green band. The timer reads about T+00:10 and the badge says DEMO (SIMULATED). | "Calibration is done. The timer, controls and panels are live." |
 | 0:12 | The transcript shows "I have 5 years of experience with Python." | "Normal answering. The claim is logged for later." |
-| 0:19-0:20 | The gauge turns yellow (ELEVATED). The gaze trace shows a repeating sawtooth. | "The subject's eyes start sweeping left to right and snapping back, like reading lines." |
+| 0:19-0:20 | The gauge turns yellow (ELEVATED). The gaze trace shows a repeating sawtooth. | "The subject's eyes start drifting slowly one way and snapping back, like reading lines." |
 | 0:23 | The gauge turns red (ALERT). | "Confidence is high, but nothing fires yet." |
 | 0:26 | **POSSIBLE AI READING** stamp with glitch and alert sound. The alerts panel shows about 89%. A red mark "1" appears on the event timeline and the list below it. Open **Why?**. | "Smoothed confidence passed 75%, and two independent signal types agree. Here is exactly what contributed." |
 | 0:30-0:37 | The gauge falls back to yellow, then green. | "Back to normal. There is a 10 second cooldown between snapshots." |

@@ -98,3 +98,46 @@ export function thinPlot(plot: PlotPoint[], max: number): PlotPoint[] {
   const stride = Math.ceil(plot.length / max);
   return plot.filter((p, i) => p.flagged || i % stride === 0);
 }
+
+/** The plot's rectangle on the page, in mm. */
+export interface PlotBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+const clamp1 = (v: number) => Math.max(-1, Math.min(1, v));
+
+/**
+ * Where a gaze angle lands on the page, inside `box`. The centre is straight ahead.
+ *
+ * Horizontal: `ah` is positive toward the right of the camera image, which is the subject's LEFT, so x runs against
+ * `ah`: a positive `ah` lands left of the centre, next to the "SUBJECT'S LEFT" label.
+ * Vertical: `av` is positive downward. PDF y grows downward, so a positive `av` lands BELOW the centre, next to the
+ * "DOWN" label. The two are never flipped against each other.
+ * `xr` and `yr` are the angles at the plot edges, in degrees. Values beyond them are held at the edge.
+ */
+export function plotPoint(ah: number, av: number, xr: number, yr: number, box: PlotBox): { x: number; y: number } {
+  return {
+    x: box.x + box.w / 2 - clamp1(ah / xr) * (box.w / 2),
+    y: box.y + box.h / 2 + clamp1(av / yr) * (box.h / 2),
+  };
+}
+
+/** Where the four axis labels sit. They come from the same box as the dots, so labels and dots cannot disagree. */
+export function plotAxisLabels(box: PlotBox): {
+  up: { x: number; y: number };
+  down: { x: number; y: number };
+  subjectLeft: { x: number; y: number };
+  subjectRight: { x: number; y: number };
+} {
+  const cx = box.x + box.w / 2;
+  const below = box.y + box.h + 3.5;
+  return {
+    up: { x: cx, y: box.y - 1.5 },
+    down: { x: cx, y: below },
+    subjectLeft: { x: box.x, y: below },
+    subjectRight: { x: box.x + box.w, y: below },
+  };
+}

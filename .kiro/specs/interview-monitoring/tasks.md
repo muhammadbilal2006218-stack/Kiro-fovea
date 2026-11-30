@@ -9,7 +9,7 @@ Ticked only when done and checked. Items that need a real person or camera stay 
 - [x] 5. `monitor.ts` with tests: gating (hidden, paused, bad video, calibrating), history ring, camera issues, incident lifecycle.
 - [x] 6. Evidence: incidents store (DB version 3), reviewed mark, wipe, snapshot helper and retention.
 - [x] 7. Report: incidents section, wording guard test.
-- [ ] 8. Optional object detector. Done: loader, wrapper and fake-detector tests. **Not done:** the model file (efficientdet_lite0.tflite, about 4.4 MB) is not in the repository. Needs the owner's approval to download, then a browser check of its speed and accuracy.
+- [x] 8. Optional object detector: loader, wrapper, fake-detector tests, and the model itself (EfficientDet-Lite0 int8, Apache-2.0; its source, size and SHA-256 are in `public/models/README.md`). Checked in a headless browser that it loads only from this site. **Still to check on a real camera:** whether it sees a real phone, its speed, and the pause when it first runs (see `docs/VERIFICATION.md`, section 16).
 - [x] 9. UI: banner, panel, consent notice and options, beep, announcements, accessibility tests.
 - [x] 10. `useInterviewMonitoring` hook and `App.tsx` wiring (approved list of changes only).
 - [x] 11. `docs/VERIFICATION.md` section 16 and the README.

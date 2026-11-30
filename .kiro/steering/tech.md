@@ -44,3 +44,7 @@ With speech analysis off, no network requests after the model files load. With s
 - All weights and thresholds live in `src/fusion/config.ts`.
 - Unit tests sit next to detectors as `*.test.ts` using synthetic landmark sequences.
 - UI components import shared types from `src/ui/contract.ts`.
+
+## Optional object detector
+
+The optional phone-object check uses the MediaPipe ObjectDetector with a `.tflite` model bundled under `public/models/` and the same local WASM files as the face model. Nothing is loaded from a CDN. The loader is `src/monitoring/objectLoader.ts`. It calls no network API itself, so `npm run check:network` still passes, and it is the second place that asks MediaPipe to read a model file. It runs about once a second, only when the user ticks the option, and failure to load it never stops the session.

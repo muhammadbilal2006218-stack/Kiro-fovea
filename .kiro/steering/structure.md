@@ -18,6 +18,8 @@ src/
   fusion/     config.ts, configStore.ts, fuse.ts (weights, smoothing, bands), alertGate.ts, engine.ts
   speech/     SpeechRecognition wrapper (opt-in, auto-restart)
   evidence/   frame annotation, event store (memory + IndexedDB), image cap, plain-English explanations
+  monitoring/ out-of-frame and possible-phone-use checks: pure modules (config, outOfFrame, phoneUse, monitor, incidents), the
+              useInterviewMonitoring hook, and the optional object detector wrapper (+ *.test.ts)
   report/     observationSummary.ts (counts, time in each band, signals involved), timelineChart.ts, buildReport.ts (jsPDF)
   demo/       scripted scenario, player, synthetic gaze and face drawing
   audio/      Web Audio alert synth, mute, unlock
@@ -39,6 +41,7 @@ The camera, model, tracker and engine wiring lives in `src/App.tsx`, `src/captur
   - `fusion` imports `detectors`. `speech` imports `capture` (compat check).
   - `evidence` imports `detectors`, `fusion`, `tracking` and `theme`.
   - `report` imports `evidence`, `fusion` and `theme`.
+  - `monitoring` imports `detectors` (pure helpers only), `evidence` (gaze direction and the incident types) and `capture` (the face box type). It does not import `fusion` or `tracking`. The pure modules in it import nothing from `ui`, and take the detector config as an argument.
   - `demo` imports `detectors`, `fusion`, `tracking` and `theme`.
   - `ui` imports the others, and takes shared types from `ui/contract.ts`.
 - `detectors` must stay free of DOM, clocks and imports from the other folders.

@@ -121,10 +121,10 @@ export function newCaseId(date = new Date()): string {
   return `FOV-${ymd}-${hex}`;
 }
 
-/** Build the dossier. Everything is drawn locally with jsPDF, so it works offline. */
+/** Build the report. Everything is drawn locally with jsPDF, so it works offline. */
 export function buildReport(data: ReportData, assets: ReportAssets): { blob: Blob; pages: number } {
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
-  doc.setProperties({ title: `Fovea dossier ${data.caseId}`, subject: 'Behavioral indicator report', creator: 'Fovea' });
+  doc.setProperties({ title: `Fovea gaze observation report ${data.caseId}`, subject: 'Behavioral indicator report', creator: 'Fovea' });
 
   let first = true;
   let y = TOP;

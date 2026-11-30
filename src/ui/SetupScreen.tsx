@@ -172,7 +172,7 @@ export function SetupScreen(p: Props) {
             disabled={demo}
             onChange={(e) => p.onSpeechChange(e.target.checked)}
           />
-          <span>Enable speech analysis (sends mic audio to your browser&apos;s speech service)</span>
+          <span>Enable speech analysis (may send mic audio to your browser&apos;s speech service)</span>
         </label>
         <p className="mt-2 text-xs text-ink/80">
           Off by default. When off, Fovea never touches the microphone and runs on visual signals only. When on, Chrome and

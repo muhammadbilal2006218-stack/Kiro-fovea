@@ -138,3 +138,11 @@ describe('methodology: the reading indicator is direction-neutral', () => {
     expect(raw).not.toMatch(/trust|forensic|integrity|suspicious/i);
   });
 });
+
+describe('PDF document title', () => {
+  it('is "Fovea gaze observation report" with the case ID, and never "dossier"', async () => {
+    const raw = await pdfText(data());
+    expect(raw).toContain('/Title (Fovea gaze observation report FOV-20250101-ABC123)');
+    expect(raw).not.toMatch(/dossier/i);
+  });
+});

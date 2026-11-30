@@ -300,6 +300,8 @@ Reading wording:
 - [ ] No event page, caption or methodology text says "left to right". The reading sentence says the gaze drifted slowly "in one direction" and swept back, "at least once" for a single cycle and "at least N times" for more.
 - [ ] The methodology page says "repeated slow drifts of the gaze in one direction".
 - [ ] The middle band is called Elevated on the gauge, in the band-change announcement and in the PDF, and the word Suspicious appears nowhere on screen or in the PDF.
+- [ ] Open a downloaded PDF and look at its title in the viewer's tab or Document Properties. It reads "Fovea gaze observation report" followed by the case ID, with no "dossier".
+- [ ] The speech checkbox on Setup reads "Enable speech analysis (may send mic audio to your browser's speech service)", with "may send" and not "sends".
 
 Privacy wording:
 

@@ -5,11 +5,13 @@ import { formatClock } from '../evidence/annotate';
 import { primaryReason } from '../evidence/explain';
 import { describeGaze, type GazeDirection, type GazePoint } from '../evidence/gazeLog';
 import { ALERT_LABEL, PRIVACY_LOCAL, PRIVACY_SPEECH, PRIVACY_STORAGE } from '../evidence/labels';
-import type { EvidenceEvent, TimelinePoint } from '../evidence/types';
+import type { EvidenceEvent, MonitoringMeta, TimelinePoint } from '../evidence/types';
 import { WEIGHTED_IDS } from '../fusion/fuse';
 import { colors } from '../theme/tokens';
 import { plotAxisLabels, plotPoint, shapeGazeData, thinPlot } from './gazeSummary';
 import { bandRangeLabel, SIGNAL_LABEL, summarize, type BandName } from './observationSummary';
+import { incidentTitle, signalWords } from '../monitoring/incidents';
+import type { Incident } from '../monitoring/types';
 import { TIMELINE_ASPECT } from './timelineChart';
 
 export interface ReportData {
@@ -32,6 +34,10 @@ export interface ReportData {
    * check ran and found none. Missing means it was not recorded (a session stored by an older version).
    */
   quality?: Array<{ kind: 'dark' | 'blurry'; startMs: number; endMs: number }>;
+  /** Interview monitoring incidents. Missing, with no monitoring, means the checks did not run and no page is added. */
+  incidents?: Incident[];
+  /** What the monitoring checks were set to. */
+  monitoring?: MonitoringMeta;
 }
 
 /** Seconds of unusable video by kind, rounded. Pure, so the cover line can be tested without a PDF. */
@@ -72,6 +78,43 @@ export interface ReportAssets {
   eyeImages?: Record<string, string>;
   /** Before / during / after eye crops, keyed by event id, oldest first. */
   strips?: Record<string, StripAsset[]>;
+  /** Small incident snapshots, keyed by incident id. */
+  incidentImages?: Record<string, { dataUrl: string; width: number; height: number }>;
+}
+
+export const INCIDENT_INTRO =
+  "These records mark moments that may deserve a person's attention. Each one is a pattern seen by simple checks, not a finding about the candidate. Notes, a second monitor, glasses glare, a camera that is low or off to one side, and atypical eye movement can all look the same. A person decides what, if anything, it means.";
+
+/** "T+00:12" or "T+00:12 to T+00:20". */
+export function incidentTimeText(i: Pick<Incident, 'startMs' | 'endMs'>): string {
+  const start = `T+${formatClock(i.startMs)}`;
+  return i.endMs !== null && i.endMs > i.startMs ? `${start} to T+${formatClock(i.endMs)}` : start;
+}
+
+/** One line per incident: number, time, title and length. Hedged, never a verdict. */
+export function incidentHeadline(n: number, i: Incident): string {
+  const len = i.durationMs >= 1000 ? `  (${Math.round(i.durationMs / 1000)} s)` : '';
+  return `${n}. ${incidentTimeText(i)}  ${incidentTitle(i)}${len}`;
+}
+
+export function reviewedText(i: Pick<Incident, 'reviewed'>): string {
+  return i.reviewed === 'no_concern' ? 'Reviewed by the interviewer: no concern.' : 'Not yet reviewed.';
+}
+
+/** What the checks were set to, for the top of the incidents page. */
+export function monitoringLines(m: MonitoringMeta): string[] {
+  const lines: string[] = [];
+  if (m.candidateId) lines.push(`Candidate ID: ${m.candidateId}`);
+  lines.push(`Session ID: ${m.sessionId}`);
+  lines.push('Out of frame: checked (face in view).');
+  lines.push(
+    m.notesMode
+      ? 'Possible phone use: not checked, because this interview allows notes.'
+      : `Possible phone use: checked (gaze direction and head pose${m.objectCheck ? ', and a phone-shaped object' : ''}).`,
+  );
+  lines.push(m.snapshots ? 'Small snapshots: saved with incidents, on this device.' : 'Snapshots: not saved.');
+  lines.push(`Out-of-frame warnings are counted up to ${m.maxWarnings}. Reaching the limit does not end an interview.`);
+  return lines;
 }
 
 export const EYE_IMAGE_NOTE = 'Eye images stay on this device only and are removed by Wipe session data.';
@@ -523,6 +566,46 @@ export function buildReport(data: ReportData, assets: ReportAssets): { blob: Blo
       write(`"${e.transcript}"`, { size: 9 });
     }
   });
+
+  // 4b. Interview monitoring incidents, only when the checks ran. Hedged, and a person decides.
+  const incidents = data.incidents ?? [];
+  if (data.monitoring || incidents.length > 0) {
+    paintPage('INCIDENTS FOR HUMAN REVIEW');
+    write('INCIDENTS FOR HUMAN REVIEW', { size: 18, color: colors.phosphor, bold: true, gap: 4 });
+    write(INCIDENT_INTRO, { size: 9, color: colors['phosphor-dim'], gap: 4 });
+    rule();
+    if (data.monitoring) monitoringLines(data.monitoring).forEach((l) => write(l, { size: 9, gap: 1 }));
+    y += 3;
+    const count = (t: Incident['type']) => incidents.filter((i) => i.type === t).length;
+    write(
+      `Out of frame: ${count('out_of_frame')}   Possible phone use: ${count('possible_phone_use')}   Camera issues: ${count('camera_issue')}   Reviewed, no concern: ${incidents.filter((i) => i.reviewed === 'no_concern').length}`,
+      { size: 9, bold: true, gap: 4 },
+    );
+    if (incidents.length === 0) {
+      write('No incidents were recorded in this session.', { size: 10, color: colors.phosphor });
+    }
+    incidents.forEach((inc, n) => {
+      const thumb = assets.incidentImages?.[inc.id];
+      const thumbW = thumb ? 34 : 0;
+      const thumbH = thumb ? (thumbW * thumb.height) / thumb.width : 0;
+      const textW = thumb ? CW - thumbW - 4 : CW;
+      if (y + Math.max(thumbH, 30) > BOTTOM) paintPage('CONTINUED');
+      const top = y;
+      write(incidentHeadline(n + 1, inc), { size: 10, bold: true, color: inc.type === 'camera_issue' ? colors.amber : colors.crimson, maxW: textW, gap: 1 });
+      if (inc.signals.length > 0) write(`Signals: ${signalWords(inc.signals.filter((s) => s.name !== 'combined' || inc.type !== 'out_of_frame'))}`, { size: 8, maxW: textW, gap: 1 });
+      write(inc.reason, { size: 8, maxW: textW, gap: 1 });
+      write(reviewedText(inc), { size: 8, color: inc.reviewed === 'no_concern' ? colors.phosphor : colors['phosphor-dim'], maxW: textW, gap: 1 });
+      if (thumb) {
+        doc.addImage(thumb.dataUrl, thumb.dataUrl.startsWith('data:image/png') ? 'PNG' : 'JPEG', M + textW + 4, top, thumbW, thumbH);
+        y = Math.max(y, top + thumbH + 1);
+      }
+      y += 3;
+    });
+    if (incidents.some((i) => i.snapshot || assets.incidentImages?.[i.id])) {
+      write('Snapshots stay on this device and are removed by Wipe session data.', { size: 8, color: colors['phosphor-dim'] });
+    }
+    write('Known causes of false alerts are listed in docs/FALSE_POSITIVES.md.', { size: 8, color: colors['phosphor-dim'] });
+  }
 
   // 5. Methodology and limitations
   paintPage('METHODOLOGY AND LIMITATIONS');

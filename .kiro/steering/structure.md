@@ -39,8 +39,8 @@ The camera, model, tracker and engine wiring lives in `src/App.tsx`, `src/captur
   - `detectors`, `capture` and `audio` import nothing from other `src/` folders.
   - `tracking` imports `capture` (the face picker), `detectors` and `theme`.
   - `fusion` imports `detectors`. `speech` imports `capture` (compat check).
-  - `evidence` imports `detectors`, `fusion`, `tracking` and `theme`.
-  - `report` imports `evidence`, `fusion` and `theme`.
+  - `evidence` imports `detectors`, `fusion`, `tracking` and `theme`, and the incident types (type-only) from `monitoring`.
+  - `report` imports `evidence`, `fusion` and `theme`, and the incident wording and types from `monitoring`.
   - `monitoring` imports `detectors` (pure helpers only), `evidence` (gaze direction and the incident types) and `capture` (the face box type). It does not import `fusion` or `tracking`. The pure modules in it import nothing from `ui`, and take the detector config as an argument.
   - `demo` imports `detectors`, `fusion`, `tracking` and `theme`.
   - `ui` imports the others, and takes shared types from `ui/contract.ts`.

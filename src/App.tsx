@@ -1243,7 +1243,7 @@ export default function App() {
             />
           )}
           {demoOn && (
-            <InfoNote>
+            <InfoNote live={false}>
               DEMO MODE: scripted simulation, not a real person. No camera or microphone is used. {demoPhase}{' '}
               ({Math.round(demoProgress * 100)}%)
             </InfoNote>

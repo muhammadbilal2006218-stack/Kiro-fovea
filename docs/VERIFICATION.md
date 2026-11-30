@@ -200,6 +200,14 @@ Do not use the mouse for this whole section. Use Tab, Shift+Tab, Enter, Space, a
 - [ ] A visible focus ring appears on every interactive element, and focus is never lost into an invisible place.
 - [ ] With two faces on screen (section 7): **Lock next face** and **Release lock** work from the keyboard.
 
+Report preview focus (changed after the first verification run; re-check with the keyboard and then with a screen reader):
+
+- [ ] Press **End session + report** with Enter. When the report opens, focus is on **Close**. Leave it for 10 seconds while the page keeps updating: focus stays where you put it and does not jump back to Close.
+- [ ] Tab and Shift+Tab cycle between **Download PDF** and **Close** only. The preview frame is not a Tab stop, and focus never reaches the page behind.
+- [ ] Press Escape. The preview closes. After the session has ended, **End session + report** is disabled, so focus lands on the FOVEA heading, not on the page body.
+- [ ] Focus **Preview report** and press Enter, then press Escape or activate **Close**. Focus returns to **Preview report**.
+- [ ] Click inside the PDF with the mouse, then press Tab and Escape. Write down what happens. Keys pressed inside the PDF viewer are handled by the viewer and may not reach the page, so Escape may do nothing there. **Download PDF** and **Close** still work with Tab and Shift+Tab.
+
 ## 9. Screen reader announcements
 
 Use NVDA with Chrome, or Narrator with Edge. Start the screen reader before the demo. Use the demo so the timing is predictable.
@@ -215,6 +223,14 @@ Use NVDA with Chrome, or Narrator with Edge. Start the screen reader before the 
 - [ ] The gauge reads a value and band (for example "82% ALERT") when you navigate to it.
 - [ ] With a live webcam: pressing Pause announces "Analysis paused. The camera stays on." and Resume announces "Analysis resumed."
 - [ ] No announcement is repeated or drowned out in a way that hides an alert.
+
+Calibration, the demo note and the report preview (changed after the first verification run):
+
+- [ ] During the 10 second calibration the screen reader says "Measuring baseline." once, then "Measuring baseline: 25 percent.", 50 percent and 75 percent. It does not read a new number every tenth of a second. Moving to the progress ring still reads "Calibration progress" and its value.
+- [ ] When the calibration is on hold ("On hold: waiting for usable video...") or has no subject ("No subject: face the camera..."), that text is read once when it appears, not repeatedly.
+- [ ] While the demo runs, the amber "DEMO MODE: scripted simulation..." note is not read out on its own as its percentage changes. Moving to it with the screen reader's reading keys still reads it. Band changes and alerts are still announced.
+- [ ] When the report opens, "REPORT PREVIEW" and the focused **Close** button are announced. When it closes, the new focus target is announced.
+- [ ] The telemetry line on the dashboard says "CALIBRATING BASELINE n%" only while the tracker is calibrating. If you hear it repeating the number during a recalibration, write it in the results log (it was not changed and was not seen in any run).
 
 ## 10. Agent Hooks panel
 
@@ -414,6 +430,7 @@ Phase 5 agent run. Method: Edge 158 headless driven over the DevTools protocol b
 | 9.7 | PASS (DOM text). Assertive region at 40.0 s: "POSSIBLE INCONSISTENCY at 82%. A possible inconsistency coincided with unusual gaze signals. Indicator for human review." |
 | 9.8, 9.9, 9.10 | NOT RUN. The timeline text list and the gauge's accessible name were not read from the DOM. Pause and Resume need a live webcam. |
 | 9.11 | Surprising. Two polite `role=status` regions change very often, with no screen reader to show what happens. The calibration line "MEASURING BASELINE n%" changed about every 0.1 s (about 100 updates in 10 s). The amber demo note "... (21%)" changed about every 0.6 s for the whole 60 s (about 100 updates). A screen reader may read many of these and drown out other announcements. Check this first when you run section 9. An sr-only status region also showed "IDLE" at the end of the session. |
+| 8.13 and 9.11 after the fix (agent re-run, headless Edge, production build) | PASS for the DOM and focus only. Calibration live text now changes four times in the 10 s ("Measuring baseline.", then 25, 50 and 75 percent) instead of about 100 times. The demo note is no longer a live region. Over a whole 60 s demo the page's live regions changed 26 times (raw DOM mutation records: band changes, alerts, calibration steps, transcript lines, event counts), instead of about 200. Preview: it opened on Close, focus stayed on Close for 2.5 s while the app kept rendering, Tab and Shift+Tab cycled Download PDF and Close only, and Escape closed it. After the auto-open, focus went to the FOVEA heading (End session is disabled by then). When opened from Preview report, focus went back to Preview report, both with Escape and with Enter on Close. NOT verified: a real screen reader, and what happens after clicking inside the PDF with the mouse (keys inside the viewer do not reach the page). The telemetry line can still show "CALIBRATING BASELINE n%" in a polite region during a recalibration. It was not seen in any run and was not changed. |
 | 12.1 to 12.7 (close-up alignment, arrow direction, caption side, edge of frame, covered camera, handedness, CV harness) | NOT RUN. Need a real face and webcam, or the CV branch harness. |
 | 12.8 (strip) | PARTLY. The Demo PDF shows five labels on each event page: "-4.5 s BEFORE, -2.5 s BEFORE, DURING, +2.0 s AFTER, +4.0 s AFTER" on event 1 and "-4.0 s, -2.0 s, DURING, +2.0 s, +4.0 s" on event 2. The crops themselves were not viewed (no PDF viewer). |
 | 12.9, 12.10 (after crops with a short or paused ending) | NOT RUN. |

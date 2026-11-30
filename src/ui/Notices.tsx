@@ -79,9 +79,14 @@ export function ErrorState({ message, onRetry, title = 'SIGNAL FAULT', retryLabe
   );
 }
 
-export function InfoNote({ children }: { children: React.ReactNode }) {
+/**
+ * A short amber note. By default it is a live region, so a change is read out. Pass live={false} for text that
+ * changes all the time (such as a running percentage). Screen-reader users get meaningful changes from the
+ * band and alert announcements instead.
+ */
+export function InfoNote({ children, live = true }: { children: React.ReactNode; live?: boolean }) {
   return (
-    <p role="status" className="border border-amber px-3 py-2 text-sm text-amber">
+    <p role={live ? 'status' : undefined} className="border border-amber px-3 py-2 text-sm text-amber">
       {children}
     </p>
   );

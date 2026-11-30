@@ -56,6 +56,8 @@ The one failure on `main` is the close-up padding test in `src/evidence/eyeEvide
 
 Not covered by these runs: Node 18, Linux, the git pre-commit hook, anything that needs a browser.
 
+After the accessibility fixes below, `frontend/polish` runs 389 of 389 tests in 21 files, with lint, `check:network`, `check:tokens` and the build passing (local run, Node 26). The clean-clone table above was taken before those commits.
+
 ## Reviewer checklist: items marked NOT RUN in VERIFICATION.md section 15
 
 These need a real webcam, a person, a screen reader, a PDF viewer or other hardware. Tick them in `docs/VERIFICATION.md` only when you have done them yourself.
@@ -76,10 +78,15 @@ These need a real webcam, a person, a screen reader, a PDF viewer or other hardw
 3. **How is `frameMirrored` sourced?** Is it read from the capture source, from the video element, or set by the facade? The frontend should not guess it.
 4. **The reading-drift direction.** `src/detectors/reading.ts:35` looks for a slow drift in one fixed direction followed by a fast return. Nobody has measured whether that direction suits left-to-right text on a real face. The report therefore says "in one direction" and never names a side. The `gaze.direction` words on `feat/cv` also mean something different from the frontend's `GazeDirection`. Stale "left-to-right" comments remain in `src/detectors/reading.ts:25` and `src/demo/synthetic.ts:89`, and old label names remain in comments in `alertAudio.ts:5`, `engine.ts:221` and `engine.ts:225`, and `scenario.ts:16`. All of these are in folders this PR does not touch.
 
-## Known issues (not fixed in this PR as of `d808021`)
+## Accessibility fixes made after the verification run
 
-- **Constantly updating `role=status` regions.** The calibration line "MEASURING BASELINE n%" changes about every 0.1 s. The amber Demo Mode note with the confidence percentage changes about every 0.6 s. A screen reader may read many of these and drown out alerts. The DOM facts were measured, but the screen-reader behavior was not.
-- **Report preview focus.** With focus inside the PDF frame, Escape and the Tab wrap do nothing. After the preview closes, focus can land on the page body instead of a control, so a keyboard user loses their place.
+Two findings from the verification run are fixed on this branch. They were checked in headless Edge (DOM text and focus only) and have unit tests. They are not checked with a real screen reader. Steps are in `docs/VERIFICATION.md` sections 8 and 9.
+
+- **Constantly updating `role=status` regions.** The calibration line "MEASURING BASELINE n%" changed about every 0.1 s, and the Demo Mode note with the confidence percentage about every 0.6 s. Now a separate screen-reader-only text changes only at the step and at 25, 50 and 75 percent, and the demo note is not a live region. This needed a one-line change in `src/App.tsx` (`live={false}` on the demo note), approved by the branch owner.
+- **Report preview focus.** The preview re-ran its focus logic on every render of the page (the parent passes a new `onClose` each time), so it lost track of the control to return to. Escape and the Tab wrap also never worked from inside the PDF frame. Now the effect runs once per open, the frame is not a Tab stop, and focus returns to the trigger, or to the FOVEA heading when the trigger is disabled. Keyboard users who want to read the PDF itself use **Download PDF**.
+
+## Known issues
+
 - **Video quality notice:** a flat grey wall in good light shows VIDEO TOO DARK (the rule is contrast below 4). A 14 px blur was not flagged. The screen-reader-only live region keeps the "Video too dark" text after Cancel.
 - **No test covers the alert guard.** The code that suppresses alerts, photos and strips while the video is unusable lives in `App.tsx` `process()`. Only the classifier and tracker have tests. A pure function extracted from it would be testable.
 - Everything listed above under "NOT RUN".

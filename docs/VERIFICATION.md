@@ -378,6 +378,29 @@ Other states:
 
 Write one line per failed or surprising step. Leave it empty if nothing went wrong.
 
+Phase 5 agent run. Method: Edge 158 headless driven over the DevTools protocol by a throwaway script (not in the repo). Offline was emulated in the browser (`Network.emulateNetworkConditions`), not by switching Wi-Fi off. The webcam was a synthetic canvas stream with no face. Nothing below was done on a real camera, with a screen reader, or by a person. No checkbox in this file was ticked. Status key: PASS (agent, headless, synthetic), FAIL, NOT RUN (reason).
+
 | Section and step | What happened |
 |---|---|
-| | |
+| 5.1 | PASS. On Landing and Setup the only requests were `index-*.js`, `index-*.css`, two fonts and the favicon. No `buildReport-*.js`. |
+| 5.2 | PASS. After Start demo, `/assets/buildReport-*.js` was in the request list within 1.5 s, with no message on screen. |
+| 5.3 | PASS. The request list had 7 entries before the report and 7 after. All same-origin, none outside. |
+| 5.4, 5.5 | PASS with a caveat. Offline was set about 3 s into the demo with the builder already loaded. The report preview opened and a valid PDF (`%PDF-1.3`, 6 pages, 1.98 MB) was read back from the preview frame. The script pressed End session + report at about 25 s instead of waiting for the demo's own end. The online run (5.1 to 5.3) did open the report by itself. |
+| 5.6, 5.7 | PASS with a caveat. The builder file was blocked by URL (`Network.setBlockedURLs`), not by Offline throttling. No message during the demo. The script pressed End session + report at about 27 s. REPORT BUILDER NOT LOADED appeared with a Try again button. The 60 s timing was not observed. |
+| 5.8 | PARTLY. After unblocking, Try again opened the report. That the browser's `online` event starts a `buildReport-*.js` request by itself was NOT verified (the script sent a synthetic `online` event and did not inspect the request list). The report did not open by itself, which matches the step. |
+| 5.9 | NOT RUN. Needs a real webcam session and the model. |
+| Network, speech off (asked for in the brief) | PASS for the demo run: 7 resource entries, all same-origin. Limit: this is the page's resource list, not a full network log. Webcam path not run. |
+| 12.* (eye evidence in the PDF) | PDF content only. The online demo PDF has 8 pages and 16 embedded images. Layout, close-up framing, arrow position and the look of strips were NOT RUN (no PDF viewer in headless). Close-up padding is covered by unit tests only. |
+| 13.* (wording) | PASS for text found in the PDF: title is "Fovea gaze observation report FOV-...". "dossier", "guilty", "fraud", "lying", "SUSPICIOUS" do not appear. "cheat" appears only inside "not proof of deception or cheating". "Elevated" appears. UI wording on every screen, speech handling and the 18 items as written were NOT RUN. |
+| 14, no false notice (dim, light off 0.9 s, hand over lens 1 s) | PASS on a synthetic scene during calibration. Dim picture (brightness 59.7, contrast 9) gave no notice. Dark for 0.9 s and for 1.0 s gave no notice. |
+| 14, lens covered | PASS during calibration. VIDEO TOO DARK appeared 2.1 s after covering (brightness 4, contrast 0). Panel read "ON HOLD: waiting for usable video". NO SUBJECT was not shown. No sound was checked. The live region held "Video too dark. Analysis is on hold...". |
+| 14, uncovered | PASS. Notice cleared 1.3 s after uncovering. Live region then read "Video quality is back to normal. Analysis continues." Whether the ring restarts from 0 and runs 10 s was NOT checked (a face-less stream never completes calibration). |
+| 14, flat pink picture (finger) | PASS. Reported as VIDEO TOO DARK after 1.9 s. |
+| 14, plain grey wall | Surprising. A flat grey picture at brightness 128, contrast 0 was reported VIDEO TOO DARK after 2.2 s. This follows the "contrast below 4" rule in the doc, so a plain wall in good light shows the notice. Needs a decision on whether that is wanted. |
+| 14, blur | Surprising. A 14 px Gaussian blur of the synthetic scene was not flagged (sharpness 16.8, relative 0.0545, raw `ok`). The doc says only heavy defocus should trigger it. Whether 14 px counts as heavy needs a real-camera judgment. |
+| 14, Cancel with notice showing | PASS. Cancel returned to Setup. Minor finding: the screen-reader-only live region still contains "Video too dark..." after Cancel. Nothing visible remains. |
+| 14, everything that needs a face or the dashboard | NOT RUN. A synthetic stream has no face, so calibration never completes. This covers: no alert, photo or strip while the video is unusable; pressing 1 or 2 doing nothing; the report cover line and flat 0% timeline; Pause and Resume with a notice; the baseline staying; the 5-minute session; frame rate; camera switch; stored-session reload. No browser test covers "no alert or photo or strip during unusable video". Only the classifier and tracker have unit tests. The suppression itself lives in `App.tsx` `process()` and has none. |
+| 14, real-camera numbers, autofocus, shake, fast head movement, Zoom/Teams minimize, DRM window | NOT RUN. Needs hardware. |
+| 14, production bundle has no `[quality]` lines | NOT RUN. |
+| 8.* (keyboard) | NOT RUN. |
+| 9.* (screen reader) | NOT RUN. Only the live-region text for the quality notice was read from the page (see above). That is not a screen-reader test. |

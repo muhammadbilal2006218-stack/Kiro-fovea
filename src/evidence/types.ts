@@ -50,4 +50,19 @@ export interface SessionMeta {
   quality?: Array<{ kind: 'dark' | 'blurry'; startMs: number; endMs: number }>;
   /** The subject's calibration baseline (latest calibration), kept for the gaze summary page. */
   baseline?: Baseline | null;
+  /** What the interview monitoring checks were set to for this session. Absent when they did not run. */
+  monitoring?: MonitoringMeta;
+}
+
+/** The monitoring choices for a session, kept so the report can say what was checked. */
+export interface MonitoringMeta {
+  sessionId: string;
+  candidateId: string | null;
+  /** The interview allowed notes, so the phone-use check was off. */
+  notesMode: boolean;
+  /** The optional phone-shaped object check was on. */
+  objectCheck: boolean;
+  /** A small snapshot was saved with each incident. */
+  snapshots: boolean;
+  maxWarnings: number;
 }

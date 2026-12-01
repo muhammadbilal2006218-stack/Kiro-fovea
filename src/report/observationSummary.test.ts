@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { EvidenceEvent, TimelinePoint } from '../evidence/types';
 import { ZERO_SIGNALS } from '../fusion/engine';
 import { emptyContributions } from '../fusion/fuse';
-import { bandName, MAX_GAP_MS, summarize } from './observationSummary';
+import { bandName, bandRangeLabel, MAX_GAP_MS, summarize } from './observationSummary';
 
 const pt = (tMs: number, confidence: number): TimelinePoint => ({ tMs, confidence });
 
@@ -91,5 +91,24 @@ describe('summarize: flagged moments and signals', () => {
   it('has no single score field', () => {
     const keys = Object.keys(summarize([], [], 0));
     expect(keys.some((k) => /score|trust|verdict/i.test(k))).toBe(false);
+  });
+});
+
+describe('bandRangeLabel: the middle band is called Elevated', () => {
+  it('labels the three bands with their ranges', () => {
+    expect(bandRangeLabel('NORMAL')).toBe('Normal (0-39)');
+    expect(bandRangeLabel('SUSPICIOUS')).toBe('Elevated (40-69)'); // the code identifier is unchanged, the words are not
+    expect(bandRangeLabel('ALERT')).toBe('Alert (70-100)');
+  });
+
+  it('follows custom band edges', () => {
+    const bands = { yellow: 30, red: 60 };
+    expect(bandRangeLabel('NORMAL', bands)).toBe('Normal (0-29)');
+    expect(bandRangeLabel('SUSPICIOUS', bands)).toBe('Elevated (30-59)');
+    expect(bandRangeLabel('ALERT', bands)).toBe('Alert (60-100)');
+  });
+
+  it('never shows the old word to a reader', () => {
+    for (const band of ['NORMAL', 'SUSPICIOUS', 'ALERT'] as const) expect(bandRangeLabel(band)).not.toMatch(/suspicious/i);
   });
 });

@@ -6,7 +6,7 @@ Detectors for "POSSIBLE AI READING" (reading) and "POSSIBLE INCONSISTENCY" (stre
 
 ### Reading ("POSSIBLE AI READING")
 1. THE reading detector SHALL output four signals, each normalized 0 to 1: line-reading saccade rhythm, off-camera fixation, eye-contact reduction, and saccade-interval regularity.
-2. WHEN horizontal gaze velocity shows repeated left-to-right drifts each ended by a fast return sweep within a sliding 6 to 10 s window, THE rhythm signal SHALL rise toward 1.
+2. WHEN horizontal gaze velocity shows repeated drifts in one direction (which direction is under review, see .kiro/steering/gaze-convention.md) each ended by a fast return sweep within a sliding 6 to 10 s window, THE rhythm signal SHALL rise toward 1.
 3. WHEN gaze stays outside the on-screen region for more than 2.5 s toward a consistent region, THE fixation signal SHALL rise toward 1.
 4. WHEN the eye-contact ratio falls below the baseline ratio, THE eye-contact signal SHALL scale with the relative drop.
 5. WHEN saccade-interval variance is low relative to the baseline, THE regularity signal SHALL rise toward 1.

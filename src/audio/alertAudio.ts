@@ -1,5 +1,8 @@
 export type AlertKind = 'AI_DETECTED' | 'FALSE';
 
+/** One short, gentle tone for the out-of-frame banner. Kept as data so it is easy to tune. */
+export const BEEP = { hz: 880, seconds: 0.25, level: 0.1 };
+
 /** Pitch plan for each alert, kept as data so it is easy to tune. */
 export function toneFor(kind: AlertKind): { base: number; glide: number; ratio: number } {
   // AI DETECTED: low, rising dread. FALSE: slightly higher, falling.
@@ -26,6 +29,23 @@ export class AlertAudio {
 
   get ready(): boolean {
     return this.ctx?.state === 'running';
+  }
+
+  /** A single soft beep (not the alert sound). Respects the Sound off switch. The caller decides whether to beep at all. */
+  beep(): void {
+    const ctx = this.ctx;
+    if (this.muted || !ctx || ctx.state !== 'running') return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = BEEP.hz;
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(BEEP.level, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + BEEP.seconds);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + BEEP.seconds + 0.05);
   }
 
   play(kind: AlertKind): void {

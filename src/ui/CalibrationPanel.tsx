@@ -1,4 +1,5 @@
 import { colors } from '../theme/tokens';
+import { calibrationAnnouncement } from './announce';
 
 /** 'video' means the picture is too dark or too blurry: the measurement is on hold and the notice explains why. */
 export type CalibrationStep = 'loading' | 'waiting' | 'measuring' | 'video';
@@ -62,8 +63,11 @@ export function CalibrationPanel({ progress, step, speechEnabled, demo, onCancel
         </svg>
       </div>
 
-      <p role="status" className={`text-center text-sm ${step === 'waiting' || step === 'video' ? 'text-amber' : 'text-ink'}`}>
-        {status}
+      {/* The line below is for the eye. It changes ten times a second, so it is not a live region. */}
+      <p className={`text-center text-sm ${step === 'waiting' || step === 'video' ? 'text-amber' : 'text-ink'}`}>{status}</p>
+      {/* Screen readers get a short text that changes only with the step or at 25%, 50% and 75%. */}
+      <p className="sr-only" role="status">
+        {calibrationAnnouncement(step, pct)}
       </p>
 
       <p className="mt-3 text-sm text-ink/80">About 10 seconds. Please:</p>

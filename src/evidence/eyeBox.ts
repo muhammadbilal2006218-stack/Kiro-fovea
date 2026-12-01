@@ -73,8 +73,15 @@ export function eyeCropBox(
   return { x: left, y: top, w: right - left, h: bottom - top };
 }
 
-/** Blank band added below the close-up, as a fraction of the crop height, so a downward gaze arrow is not cut off. */
-export const CLOSEUP_PAD_BELOW = 0.45;
+/**
+ * Blank band added below the close-up, as a fraction of the crop height, so a downward gaze arrow is not cut off.
+ *
+ * Worked case, for a typical 480 x 168 px crop (arrow length 0.03 x crop height per degree, 12 px margin): a 35
+ * degree downward gaze with the iris a little above the middle of the crop (y = 67 px) needs a 176 px arrow, so the
+ * image must be at least 67 + 176 + 12 = 256 px high. That is a band of at least 88 px, which is 0.52 of the crop.
+ * 0.45 gave 244 px (the arrow was cut to 93%). 0.55 gives a 93 px band and a 261 px image.
+ */
+export const CLOSEUP_PAD_BELOW = 0.55;
 
 /** Height in whole pixels of the band below a crop that is `cropH` pixels high (after scaling). */
 export function closeupPadBelow(cropH: number): number {

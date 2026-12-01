@@ -1,5 +1,7 @@
 import type { Compat, PermState } from './contract';
 import { PRIVACY_LOCAL, PRIVACY_SPEECH, PRIVACY_STORAGE, SPEECH_LANGUAGE_NOTE } from '../evidence/labels';
+import { MONITORING_CONSENT, MONITORING_CONSENT_TITLE, MONITORING_FALSE_POSITIVE_NOTE } from '../monitoring/incidents';
+import type { InterviewChecks } from '../monitoring/checks';
 import { CompatNotice, ErrorState } from './Notices';
 
 export type SetupSource = 'webcam' | 'screen' | 'demo';
@@ -12,6 +14,9 @@ interface Props {
   onConsentChange: (v: boolean) => void;
   speechEnabled: boolean;
   onSpeechChange: (v: boolean) => void;
+  /** The interview checks (out of frame, possible phone use) and their options. */
+  checks: InterviewChecks;
+  onChecksChange: (patch: Partial<InterviewChecks>) => void;
   cameras: MediaDeviceInfo[];
   deviceId: string;
   onDeviceChange: (id: string) => void;
@@ -172,7 +177,7 @@ export function SetupScreen(p: Props) {
             disabled={demo}
             onChange={(e) => p.onSpeechChange(e.target.checked)}
           />
-          <span>Enable speech analysis (sends mic audio to your browser&apos;s speech service)</span>
+          <span>Enable speech analysis (may send mic audio to your browser&apos;s speech service)</span>
         </label>
         <p className="mt-2 text-xs text-ink/80">
           Off by default. When off, Fovea never touches the microphone and runs on visual signals only. When on, Chrome and
@@ -192,7 +197,78 @@ export function SetupScreen(p: Props) {
       </fieldset>
 
       <fieldset className="panel p-4">
-        <legend className="px-1 font-display text-2xl text-phosphor glow">3. CONSENT</legend>
+        <legend className="px-1 font-display text-2xl text-phosphor glow">3. INTERVIEW CHECKS</legend>
+        {demo ? (
+          <p className="text-sm text-ink/80">Not used in demo mode.</p>
+        ) : (
+          <>
+            <label className="flex cursor-pointer items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="mt-1 h-4 w-4 accent-phosphor"
+                checked={p.checks.enabled}
+                onChange={(e) => p.onChecksChange({ enabled: e.target.checked })}
+              />
+              <span>Run the interview checks: out of frame and possible phone use</span>
+            </label>
+            {p.checks.enabled && (
+              <div className="mt-3 flex flex-col gap-2 text-sm">
+                <label className="flex cursor-pointer items-start gap-2">
+                  <input
+                    type="checkbox"
+                    className="mt-1 h-4 w-4 accent-phosphor"
+                    checked={p.checks.notesMode}
+                    onChange={(e) => p.onChecksChange({ notesMode: e.target.checked })}
+                  />
+                  <span>This interview allows notes (the phone-use check is switched off)</span>
+                </label>
+                <label className={`flex items-start gap-2 ${p.checks.notesMode ? 'cursor-not-allowed text-ink/60' : 'cursor-pointer'}`}>
+                  <input
+                    type="checkbox"
+                    className="mt-1 h-4 w-4 accent-phosphor"
+                    checked={p.checks.objectCheck && !p.checks.notesMode}
+                    disabled={p.checks.notesMode}
+                    onChange={(e) => p.onChecksChange({ objectCheck: e.target.checked })}
+                  />
+                  <span>Also look for a phone-shaped object (optional and experimental: phones are small and often missed)</span>
+                </label>
+                <label className="flex cursor-pointer items-start gap-2">
+                  <input
+                    type="checkbox"
+                    className="mt-1 h-4 w-4 accent-phosphor"
+                    checked={p.checks.snapshots}
+                    onChange={(e) => p.onChecksChange({ snapshots: e.target.checked })}
+                  />
+                  <span>Save a small snapshot with each flagged moment (stays on this device)</span>
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-ink/80">Candidate ID (optional, kept on this device)</span>
+                  <input
+                    type="text"
+                    maxLength={60}
+                    autoComplete="off"
+                    className="max-w-xs border border-phosphor-dim bg-panel px-2 py-1.5 text-ink"
+                    value={p.checks.candidateId}
+                    onChange={(e) => p.onChecksChange({ candidateId: e.target.value })}
+                  />
+                </label>
+                <div role="note" className="mt-1 border border-phosphor-dim p-3">
+                  <p className="font-display text-xl text-phosphor">{MONITORING_CONSENT_TITLE}</p>
+                  {MONITORING_CONSENT.map((line) => (
+                    <p key={line} className="mt-1 text-xs leading-relaxed">
+                      {line}
+                    </p>
+                  ))}
+                  <p className="mt-1 text-xs text-ink/80">{MONITORING_FALSE_POSITIVE_NOTE}</p>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </fieldset>
+
+      <fieldset className="panel p-4">
+        <legend className="px-1 font-display text-2xl text-phosphor glow">4. CONSENT</legend>
         <p className="text-sm leading-relaxed">
           {PRIVACY_LOCAL} {PRIVACY_SPEECH} {PRIVACY_STORAGE} Fovea produces probabilistic indicators, not proof, and a
           human reviewer must make any decision.

@@ -211,12 +211,13 @@ describe('close-up padding below the crop, so the whole gaze arrow shows', () =>
   const cx = W / 2;
   const cy = H / 2; // the iris sits about in the middle of the crop
 
-  it('adds a band of 45% of the crop height, rounded up', () => {
-    expect(CLOSEUP_PAD_BELOW).toBe(0.45);
-    expect(closeupPadBelow(100)).toBe(45);
-    expect(closeupPadBelow(H)).toBe(Math.ceil(H * 0.45));
-    expect(closeupPadBelow(101)).toBe(46);
-    expect(closeupPadBelow(1)).toBe(1);
+  it('adds a band of 55% of the crop height, rounded up', () => {
+    expect(CLOSEUP_PAD_BELOW).toBe(0.55);
+    expect(closeupPadBelow(H)).toBe(93); // 168 x 0.55 = 92.4
+    expect(closeupPadBelow(H)).toBe(Math.ceil(H * CLOSEUP_PAD_BELOW));
+    expect(closeupPadBelow(101)).toBe(56); // 55.55
+    expect(closeupPadBelow(1)).toBe(1); // 0.55
+    expect(closeupPadBelow(480)).toBe(Math.ceil(480 * CLOSEUP_PAD_BELOW));
   });
 
   it('adds nothing for an empty or invalid crop height', () => {
@@ -236,6 +237,27 @@ describe('close-up padding below the crop, so the whole gaze arrow shows', () =>
   it('also fits the largest downward gaze that is likely to be flagged (35 degrees) when the iris is a little above the middle', () => {
     const total = H + closeupPadBelow(H);
     expect(fitArrow(cx, cy * 0.8, 0, 35 * k, W, total, margin).scale).toBe(1);
+  });
+
+  it('shows the numbers: that 35 degree arrow needs 255.6 px, the old 45% band gave 244 px, and the 55% band gives 261 px', () => {
+    const iris = cy * 0.8; // 67.2
+    const arrow = 35 * k; // 176.4
+    const needed = iris + arrow + margin; // 255.6
+    expect(iris).toBeCloseTo(67.2, 9);
+    expect(arrow).toBeCloseTo(176.4, 9);
+    expect(needed).toBeCloseTo(255.6, 9);
+    // The old band was too small: the arrow was cut to about 93% of its length.
+    const oldTotal = H + Math.ceil(H * 0.45);
+    expect(oldTotal).toBe(244);
+    expect(fitArrow(cx, iris, 0, arrow, W, oldTotal, margin).scale).toBeCloseTo(0.9342, 3);
+    // The new band is big enough, with a few pixels to spare.
+    const total = H + closeupPadBelow(H);
+    expect(total).toBe(261);
+    expect(total).toBeGreaterThanOrEqual(needed);
+    expect(total - needed).toBeLessThan(10);
+    // The smallest band that works is 87.6 px, which is 52.1% of the crop: the setting sits above it.
+    expect((needed - H) / H).toBeCloseTo(0.5214, 3);
+    expect(CLOSEUP_PAD_BELOW).toBeGreaterThan((needed - H) / H);
   });
 });
 

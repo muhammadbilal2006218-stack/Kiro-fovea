@@ -2,14 +2,21 @@ import { jsPDF } from 'jspdf';
 import { DEFAULT_OFFSCREEN } from '../detectors/dwell';
 import type { Baseline } from '../detectors/types';
 import { formatClock } from '../evidence/annotate';
+import { primaryReason } from '../evidence/explain';
 import { describeGaze, type GazeDirection, type GazePoint } from '../evidence/gazeLog';
 import { ALERT_LABEL, PRIVACY_LOCAL, PRIVACY_SPEECH, PRIVACY_STORAGE } from '../evidence/labels';
-import type { EvidenceEvent, TimelinePoint } from '../evidence/types';
+import type { EvidenceEvent, MonitoringMeta, TimelinePoint } from '../evidence/types';
 import { WEIGHTED_IDS } from '../fusion/fuse';
 import { colors } from '../theme/tokens';
-import { shapeGazeData, thinPlot } from './gazeSummary';
+import { plotAxisLabels, plotPoint, shapeGazeData, thinPlot } from './gazeSummary';
 import { bandRangeLabel, SIGNAL_LABEL, summarize, type BandName } from './observationSummary';
+import { INCIDENT_INTRO, incidentHeadline, monitoringLines, reviewedText } from '../monitoring/format';
+import { signalWords } from '../monitoring/incidents';
+import type { Incident } from '../monitoring/types';
 import { TIMELINE_ASPECT } from './timelineChart';
+
+// The incident wording lives in the monitoring folder so the dashboard can use it without loading this file.
+export { INCIDENT_INTRO, incidentHeadline, incidentTimeText, monitoringLines, reviewedText } from '../monitoring/format';
 
 export interface ReportData {
   caseId: string;
@@ -31,6 +38,10 @@ export interface ReportData {
    * check ran and found none. Missing means it was not recorded (a session stored by an older version).
    */
   quality?: Array<{ kind: 'dark' | 'blurry'; startMs: number; endMs: number }>;
+  /** Interview monitoring incidents. Missing, with no monitoring, means the checks did not run and no page is added. */
+  incidents?: Incident[];
+  /** What the monitoring checks were set to. */
+  monitoring?: MonitoringMeta;
 }
 
 /** Seconds of unusable video by kind, rounded. Pure, so the cover line can be tested without a PDF. */
@@ -71,6 +82,8 @@ export interface ReportAssets {
   eyeImages?: Record<string, string>;
   /** Before / during / after eye crops, keyed by event id, oldest first. */
   strips?: Record<string, StripAsset[]>;
+  /** Small incident snapshots, keyed by incident id. */
+  incidentImages?: Record<string, { dataUrl: string; width: number; height: number }>;
 }
 
 export const EYE_IMAGE_NOTE = 'Eye images stay on this device only and are removed by Wipe session data.';
@@ -120,10 +133,10 @@ export function newCaseId(date = new Date()): string {
   return `FOV-${ymd}-${hex}`;
 }
 
-/** Build the dossier. Everything is drawn locally with jsPDF, so it works offline. */
+/** Build the report. Everything is drawn locally with jsPDF, so it works offline. */
 export function buildReport(data: ReportData, assets: ReportAssets): { blob: Blob; pages: number } {
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
-  doc.setProperties({ title: `Fovea dossier ${data.caseId}`, subject: 'Behavioral indicator report', creator: 'Fovea' });
+  doc.setProperties({ title: `Fovea gaze observation report ${data.caseId}`, subject: 'Behavioral indicator report', creator: 'Fovea' });
 
   let first = true;
   let y = TOP;
@@ -299,6 +312,10 @@ export function buildReport(data: ReportData, assets: ReportAssets): { blob: Blo
     }
     y += 1;
     write(
+      `LEFT, RIGHT, UP and DOWN count only gaze within the away limits (${DEFAULT_OFFSCREEN.minH} deg sideways, ${DEFAULT_OFFSCREEN.minV} deg up or down). Gaze beyond those limits is counted as AWAY, whichever way it points. CENTER is the part of that area close to straight ahead.`,
+      { size: 8, color: colors['phosphor-dim'], gap: 1.5 },
+    );
+    write(
       `Observed gaze time: ${formatClock(gz.observedMs)} of a ${formatClock(data.durationMs)} session. Calibration, pauses and moments with no face found are not counted.`,
       { size: 8, color: colors['phosphor-dim'] },
     );
@@ -332,10 +349,10 @@ export function buildReport(data: ReportData, assets: ReportAssets): { blob: Blo
     const maxAv = gz.plot.reduce((m, p) => Math.max(m, Math.abs(p.av)), 0);
     const xr = Math.min(90, Math.max(20, Math.ceil(maxAh / 10) * 10));
     const yr = Math.min(60, Math.max(15, Math.ceil(maxAv / 5) * 5));
-    const clamp1 = (v: number) => Math.max(-1, Math.min(1, v));
-    // Subject's right is on the right of the plot, and ah > 0 is the subject's left, so x runs against ah.
-    const X = (ah: number) => px + PW / 2 - clamp1(ah / xr) * (PW / 2);
-    const Y = (av: number) => py + PH / 2 + clamp1(av / yr) * (PH / 2);
+    // One mapping for the dots and the axis labels (see plotPoint): ah > 0 is the subject's left, av > 0 is down.
+    const box = { x: px, y: py, w: PW, h: PH };
+    const X = (ah: number) => plotPoint(ah, 0, xr, yr, box).x;
+    const Y = (av: number) => plotPoint(0, av, xr, yr, box).y;
 
     doc.setFillColor(colors.panel);
     doc.rect(px, py, PW, PH, 'F');
@@ -357,10 +374,11 @@ export function buildReport(data: ReportData, assets: ReportAssets): { blob: Blo
     doc.setFont('courier', 'normal');
     doc.setFontSize(7);
     doc.setTextColor(colors['phosphor-dim']);
-    doc.text('UP', px + PW / 2, top + 2.5, { align: 'center' });
-    doc.text("SUBJECT'S LEFT", px, py + PH + 3.5);
-    doc.text('DOWN', px + PW / 2, py + PH + 3.5, { align: 'center' });
-    doc.text("SUBJECT'S RIGHT", px + PW, py + PH + 3.5, { align: 'right' });
+    const labels = plotAxisLabels(box);
+    doc.text('UP', labels.up.x, labels.up.y, { align: 'center' });
+    doc.text("SUBJECT'S LEFT", labels.subjectLeft.x, labels.subjectLeft.y);
+    doc.text('DOWN', labels.down.x, labels.down.y, { align: 'center' });
+    doc.text("SUBJECT'S RIGHT", labels.subjectRight.x, labels.subjectRight.y, { align: 'right' });
 
     const colX = M + PW + 8;
     const colW = CW - PW - 8;
@@ -417,13 +435,13 @@ export function buildReport(data: ReportData, assets: ReportAssets): { blob: Blo
     const fmt = (url: string) => (url.startsWith('data:image/png') ? 'PNG' : 'JPEG');
     const strip = (assets.strips?.[e.id] ?? []).slice().sort((a, b) => a.offsetMs - b.offsetMs);
 
-    // Caption for the close-up: time, confidence, gaze direction and the first plain-English reason.
+    // Caption for the close-up: time, confidence, gaze direction and the most relevant plain-English reason.
     const caption = (x: number, maxW: number) => {
       const gazeText = e.gaze ? describeGaze(e.gaze.direction, e.gaze.ah, e.gaze.av, data.baseline ?? null) : null;
       write('EYE REGION AT THE FLAGGED MOMENT', { size: 8, color: colors.phosphor, bold: true, x, maxW, gap: 1 });
       write(`T+${formatClock(e.tMs)}  CONFIDENCE ${e.confidence.toFixed(1)}%`, { size: 8, x, maxW, gap: 1 });
       write(`GAZE: ${gazeText ?? 'not recorded for this event'}`, { size: 8, x, maxW, gap: 1 });
-      write(`REASON: ${e.explanation[0] ?? 'See the signals below.'}`, { size: 8, x, maxW, gap: 1 });
+      write(`REASON: ${primaryReason(e)}`, { size: 8, x, maxW, gap: 1 });
     };
 
     if (photo && close) {
@@ -518,13 +536,53 @@ export function buildReport(data: ReportData, assets: ReportAssets): { blob: Blo
     }
   });
 
+  // 4b. Interview monitoring incidents, only when the checks ran. Hedged, and a person decides.
+  const incidents = data.incidents ?? [];
+  if (data.monitoring || incidents.length > 0) {
+    paintPage('INCIDENTS FOR HUMAN REVIEW');
+    write('INCIDENTS FOR HUMAN REVIEW', { size: 18, color: colors.phosphor, bold: true, gap: 4 });
+    write(INCIDENT_INTRO, { size: 9, color: colors['phosphor-dim'], gap: 4 });
+    rule();
+    if (data.monitoring) monitoringLines(data.monitoring).forEach((l) => write(l, { size: 9, gap: 1 }));
+    y += 3;
+    const count = (t: Incident['type']) => incidents.filter((i) => i.type === t).length;
+    write(
+      `Out of frame: ${count('out_of_frame')}   Possible phone use: ${count('possible_phone_use')}   Camera issues: ${count('camera_issue')}   Reviewed, no concern: ${incidents.filter((i) => i.reviewed === 'no_concern').length}`,
+      { size: 9, bold: true, gap: 4 },
+    );
+    if (incidents.length === 0) {
+      write('No incidents were recorded in this session.', { size: 10, color: colors.phosphor });
+    }
+    incidents.forEach((inc, n) => {
+      const thumb = assets.incidentImages?.[inc.id];
+      const thumbW = thumb ? 34 : 0;
+      const thumbH = thumb ? (thumbW * thumb.height) / thumb.width : 0;
+      const textW = thumb ? CW - thumbW - 4 : CW;
+      if (y + Math.max(thumbH, 30) > BOTTOM) paintPage('CONTINUED');
+      const top = y;
+      write(incidentHeadline(n + 1, inc), { size: 10, bold: true, color: inc.type === 'camera_issue' ? colors.amber : colors.crimson, maxW: textW, gap: 1 });
+      if (inc.signals.length > 0) write(`Signals: ${signalWords(inc.signals.filter((s) => s.name !== 'combined' || inc.type !== 'out_of_frame'))}`, { size: 8, maxW: textW, gap: 1 });
+      write(inc.reason, { size: 8, maxW: textW, gap: 1 });
+      write(reviewedText(inc), { size: 8, color: inc.reviewed === 'no_concern' ? colors.phosphor : colors['phosphor-dim'], maxW: textW, gap: 1 });
+      if (thumb) {
+        doc.addImage(thumb.dataUrl, thumb.dataUrl.startsWith('data:image/png') ? 'PNG' : 'JPEG', M + textW + 4, top, thumbW, thumbH);
+        y = Math.max(y, top + thumbH + 1);
+      }
+      y += 3;
+    });
+    if (incidents.some((i) => i.snapshot || assets.incidentImages?.[i.id])) {
+      write('Snapshots stay on this device and are removed by Wipe session data.', { size: 8, color: colors['phosphor-dim'] });
+    }
+    write('Known causes of false alerts are listed in docs/FALSE_POSITIVES.md.', { size: 8, color: colors['phosphor-dim'] });
+  }
+
   // 5. Methodology and limitations
   paintPage('METHODOLOGY AND LIMITATIONS');
   write('METHODOLOGY', { size: 18, color: colors.phosphor, bold: true, gap: 4 });
   const method = [
     'Fovea runs in the browser. Video is analyzed on this device with the MediaPipe FaceLandmarker (face and iris landmarks).',
     'For the first 10 seconds the tool measures the subject\'s own blink rate, gaze spread and speech pace. Every later threshold is relative to that personal baseline.',
-    'Reading indicators: repeated left-to-right drifts ended by a quick return sweep, gaze fixed away from the camera for over 2.5 s, reduced eye contact versus baseline, and very regular sweep timing. A possible-AI-reading flag needs the combined reading score to stay high for ' +
+    'Reading indicators: repeated slow drifts of the gaze in one direction, each ended by a quick return sweep, gaze fixed away from the camera for over 2.5 s, reduced eye contact versus baseline, and very regular sweep timing. A possible-AI-reading flag needs the combined reading score to stay high for ' +
       `${(data.cfg.aiSustainMs / 1000).toFixed(0)} continuous seconds.`,
     'Stress indicators: fast gaze darting without a reading rhythm, blink rate more than 2 standard deviations above baseline, long pauses before answering, and statements that conflict with earlier ones. A possible-inconsistency flag needs a contradiction or stress cluster together with at least one visual signal.',
     `Signals are fused into a 0-100 confidence, smoothed (alpha ${data.cfg.alpha}). An event is recorded only when smoothed confidence is above ${data.cfg.alertThreshold}%, at least two independent signal categories agree, and ${(data.cfg.cooldownMs / 1000).toFixed(0)} s have passed since the last event.`,

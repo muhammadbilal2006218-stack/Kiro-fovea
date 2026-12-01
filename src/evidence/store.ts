@@ -1,11 +1,12 @@
 import type { Baseline } from '../detectors/types';
+import type { Incident, ReviewState } from '../monitoring/types';
 import { imagesToDrop, MAX_STORED_IMAGES, MAX_TIMELINE_POINTS } from './cap';
 import { MAX_GAZE_POINTS, type GazePoint } from './gazeLog';
 import type { StripFrame } from './strip';
 import type { EvidenceEvent, SessionMeta, TimelinePoint } from './types';
 
 const DB_NAME = 'fovea-session';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const FLUSH_EVERY = 15;
 const GAZE_FLUSH_EVERY = 100;
 const STORES: Array<[string, string]> = [
@@ -13,6 +14,7 @@ const STORES: Array<[string, string]> = [
   ['timeline', 'tMs'],
   ['meta', 'key'],
   ['gaze', 'tMs'],
+  ['incidents', 'id'],
 ];
 
 function openDb(): Promise<IDBDatabase | null> {
@@ -21,7 +23,7 @@ function openDb(): Promise<IDBDatabase | null> {
     try {
       const req = indexedDB.open(DB_NAME, DB_VERSION);
       req.onupgradeneeded = () => {
-        // Version 1 had no "gaze" store. Create only what is missing so older sessions survive.
+        // Older versions lacked the "gaze" and "incidents" stores. Create only what is missing so older sessions survive.
         const db = req.result;
         for (const [name, keyPath] of STORES) {
           if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath });
@@ -53,6 +55,8 @@ export class SessionStore {
   timeline: TimelinePoint[] = [];
   /** Gaze angles, about 5 per second, for the gaze summary page. */
   gaze: GazePoint[] = [];
+  /** Interview monitoring incidents (out of frame, possible phone use, camera issues), oldest first. */
+  incidents: Incident[] = [];
   meta: SessionMeta | null = null;
   persistent = false;
   private db: IDBDatabase | null = null;
@@ -75,11 +79,12 @@ export class SessionStore {
     this.events = (await read<EvidenceEvent>('events')).sort((a, b) => a.tMs - b.tMs);
     this.timeline = (await read<TimelinePoint>('timeline')).sort((a, b) => a.tMs - b.tMs);
     this.gaze = (await read<GazePoint>('gaze')).sort((a, b) => a.tMs - b.tMs);
+    this.incidents = (await read<Incident>('incidents')).sort((a, b) => a.startMs - b.startMs);
     this.meta = (await read<SessionMeta>('meta'))[0] ?? null;
   }
 
   hasData(): boolean {
-    return this.meta !== null || this.events.length > 0 || this.timeline.length > 0;
+    return this.meta !== null || this.events.length > 0 || this.timeline.length > 0 || this.incidents.length > 0;
   }
 
   async setMeta(meta: SessionMeta): Promise<void> {
@@ -115,6 +120,56 @@ export class SessionStore {
       }
     }
     await this.put('events', ev);
+  }
+
+  /**
+   * Add an incident. snapshotMax is how many small snapshots to keep: when there are more, the oldest lose their
+   * picture and keep their record.
+   */
+  async addIncident(incident: Incident, snapshotMax = 10): Promise<void> {
+    this.incidents.push(incident);
+    this.incidents.sort((a, b) => a.startMs - b.startMs);
+    await this.put('incidents', incident);
+    await this.trimSnapshots(snapshotMax);
+  }
+
+  /** Close an open incident: set its end, duration and final wording. The snapshot and the review mark are kept. */
+  async closeIncident(id: string, patch: Pick<Incident, 'endMs' | 'durationMs' | 'reason'>): Promise<void> {
+    const inc = this.incidents.find((i) => i.id === id);
+    if (!inc) return;
+    Object.assign(inc, patch);
+    await this.put('incidents', inc);
+  }
+
+  /** Attach a snapshot taken a moment after the incident opened. Ignored if the incident is gone. */
+  async attachSnapshot(id: string, blob: Blob, size: [number, number], snapshotMax = 10): Promise<void> {
+    const inc = this.incidents.find((i) => i.id === id);
+    if (!inc) return;
+    inc.snapshot = blob;
+    inc.snapshotSize = size;
+    await this.put('incidents', inc);
+    await this.trimSnapshots(snapshotMax);
+  }
+
+  /** The reviewer's mark on an incident. 
+one clears it. */
+  async markReviewed(id: string, state: ReviewState, atMs: number): Promise<void> {
+    const inc = this.incidents.find((i) => i.id === id);
+    if (!inc) return;
+    inc.reviewed = state;
+    if (state === 'none') delete inc.reviewedAtMs;
+    else inc.reviewedAtMs = atMs;
+    await this.put('incidents', inc);
+  }
+
+  private async trimSnapshots(max: number): Promise<void> {
+    const withPicture = this.incidents.filter((i) => i.snapshot);
+    const excess = withPicture.length - Math.max(0, max);
+    for (const inc of withPicture.slice(0, Math.max(0, excess))) {
+      inc.snapshot = null;
+      inc.snapshotSize = null;
+      await this.put('incidents', inc);
+    }
   }
 
   /** Add an "after" crop to an event that is still holding its images. Ignored if it was wiped or dropped. */
@@ -169,13 +224,15 @@ export class SessionStore {
     this.events = [];
     this.timeline = [];
     this.gaze = [];
+    this.incidents = [];
     this.meta = null;
     this.pendingTimeline = [];
     this.pendingGaze = [];
     if (!this.db) return;
     try {
-      const tx = this.db.transaction(['events', 'timeline', 'gaze', 'meta'], 'readwrite');
+      const tx = this.db.transaction(['events', 'timeline', 'gaze', 'meta', 'incidents'], 'readwrite');
       tx.objectStore('events').clear();
+      tx.objectStore('incidents').clear();
       tx.objectStore('timeline').clear();
       tx.objectStore('gaze').clear();
       tx.objectStore('meta').clear();
@@ -185,7 +242,7 @@ export class SessionStore {
     }
   }
 
-  private async put(name: 'events' | 'meta', value: unknown): Promise<void> {
+  private async put(name: 'events' | 'meta' | 'incidents', value: unknown): Promise<void> {
     if (!this.db) return;
     try {
       const tx = this.db.transaction(name, 'readwrite');

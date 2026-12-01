@@ -13,14 +13,16 @@ Built for the Kiroween Hackathon, exclusively in Kiro IDE.
 
 ## Quick start
 
-Requires Node.js 18 or newer and Chrome or Edge on desktop.
+Requires Node.js 18 or newer (the checks recorded in this repo ran on Node 26) and a desktop browser.
+
+**Supported browsers:** Chrome and Edge on desktop. Other browsers get a compatibility notice. Edge is the only one used for the checks recorded in [docs/VERIFICATION.md](docs/VERIFICATION.md).
 
 ```bash
 npm install
 npm run dev
 ```
 
-Open the printed URL. On the landing page choose **Try demo mode**, tick the consent box on the setup screen, and press **Start demo**. The demo needs no camera or microphone and runs the whole flow in about 60 seconds. See [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md).
+Open the printed URL. On the landing page choose **Try demo mode**, tick the consent box on the setup screen, and press **Start demo**. The demo needs no camera or microphone and runs the whole flow in about 60 seconds. The 2-minute talk track is in [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md), and a finished example report (simulated data) is at [docs/example-report-demo.pdf](docs/example-report-demo.pdf).
 
 For the live paths, choose **Local webcam** or **Zoom / Teams capture** (share a window or a tab) on the setup screen.
 
@@ -28,7 +30,7 @@ Other commands:
 
 | Command | What it does |
 |---|---|
-| `npm test` | Runs the Vitest suite (262 tests at the time of writing). |
+| `npm test` | Runs the Vitest suite once (359 tests in 19 files at the time of writing). To rerun on every save, use `npx vitest`. |
 | `npm run lint` | Type-checks with `tsc --noEmit`. |
 | `npm run check:network` | Fails if `fetch`, `XMLHttpRequest`, `WebSocket`, `sendBeacon` or `EventSource` appear in `src/` outside the model loader. |
 | `npm run check:tokens` | Fails if a raw hex color appears outside `src/theme/tokens.ts`. |
@@ -42,6 +44,7 @@ The app has four screens, switched by state (there is no router):
 2. **Setup.**
    - Choose the source: local webcam, Zoom / Teams capture, or demo mode. A "Check camera" button asks for camera access, then releases the camera and shows camera names and permission state.
    - Decide on **speech analysis**. It is an unchecked checkbox, off by default.
+   - Choose the **interview checks** (out of frame and possible phone use): whether this interview allows notes, and the optional phone-object check, snapshots and candidate ID. The notice lists exactly what is checked and what is saved.
    - Tick the **consent** box (all participants informed and in agreement). Start stays disabled until it is ticked.
 3. **Calibration.** About 10 seconds with a progress ring. Fovea records this person's own blink rate and gaze spread, and produces no scores or alerts until it finishes. It then moves to the dashboard on its own. Every source start re-runs calibration, including switching camera mid-session.
 4. **Dashboard.** Controls, a session timer and live panels:
@@ -62,7 +65,7 @@ Keys on the dashboard: **1** and **2** force a manual POSSIBLE AI READING or POS
 
 | Signal | Meaning |
 |---|---|
-| Line-reading rhythm | Slow left-to-right drifts, each ended by a fast return sweep, inside a sliding 8 s window. |
+| Line-reading rhythm | Slow drifts of the gaze in one direction, each ended by a fast return sweep, inside a sliding 8 s window. |
 | Off-camera fixation | Gaze held away from the screen for more than 2.5 s in one region. |
 | Eye-contact drop | Less time on screen than this person's own baseline. |
 | Sweep regularity | Return sweeps spaced very evenly. |
@@ -88,13 +91,20 @@ It is designed to work offline once the report code has loaded (not yet verified
 
 **Demo mode and sound.** Demo Mode replays a scripted scenario through the real detectors, fusion and alert gate. Everything it shows is labeled as simulated. Alert sounds come from the Web Audio API with no asset files, a mute button (**M**) and unlock on the first click or key press.
 
+**Interview checks (out of frame, possible phone use).** Two extra checks run on the same tracker output and never touch the confidence gauge or its thresholds. They only log incidents for a human reviewer. They never end, fail or reject an interview, and the wording is hedged ("possible phone use", "pattern consistent with reading from a screen below the camera").
+
+- **Out of frame.** If no face is in view, or the face is mostly outside the frame, for 3 seconds, a non-blocking banner asks the candidate to return to the camera view, a warnings counter goes up (for example 2/5), and an optional beep plays. The banner goes away by itself. The checks pause while the tab is hidden, the session is paused, or the picture is unusable. Camera problems (permission denied, camera gone, track paused, model not loaded) are logged as camera issues and never count as warnings.
+- **Possible phone use.** Several signals must agree: gaze held down or to a side, repeated to the same spot, with a line-reading rhythm that does not assume a direction; the head tipped down or turned and still; and, only if ticked, a phone-shaped object from a local detector. No single signal can raise an incident. The pattern must hold for 5 seconds and repeat at least twice. Looking up to think never counts. Notes mode switches this check off.
+- **What is stored.** Incident records (time, type, signals, a plain-English reason), and a small low-resolution snapshot only if that option is ticked. Never video or audio. Everything stays on the device and is removed by Wipe session data. Each incident can be marked "Reviewed, no concern". The PDF has an incidents page.
+- **False alerts.** The known causes (allowed notes, glasses glare, poor light, a low or off-centre camera, atypical eye movement, a second monitor) are in [docs/FALSE_POSITIVES.md](docs/FALSE_POSITIVES.md). The thresholds are starting values and have not been tried on a real person: see section 16 of [docs/VERIFICATION.md](docs/VERIFICATION.md). The spec is in `.kiro/specs/interview-monitoring`.
+
 ## How Kiro built this
 
 The project was built in Kiro IDE spec-first. The steering files and specs were written before any code, and the code and tests were then written against them.
 
 ### Specs (`.kiro/specs/<feature>/{requirements,design,tasks}.md`)
 
-Seven feature specs, each with EARS-style acceptance criteria, a design and a task list, plus a contract spec for the UI. The task lists are ticked off as work completed. Items that are not fully verified are left unchecked with a note.
+Eight feature specs, each with EARS-style acceptance criteria, a design and a task list, plus a contract spec for the UI. The task lists are ticked off as work completed. Items that are not fully verified are left unchecked with a note.
 
 | Spec | What it did |
 |---|---|
@@ -105,6 +115,7 @@ Seven feature specs, each with EARS-style acceptance criteria, a design and a ta
 | `evidence-capture` | Defined the event record, the 50-image cap (drop the lowest-confidence oldest image) and wipe. Became `src/evidence`. |
 | `pdf-report` | Defined the page list, the session observation summary (counts, time in each band, signals involved, no single score) and the empty-session case. Became `src/report`. It originally specified a Candidate Trust Score, which was replaced, and the spec now says so. |
 | `ui-theme` | Defined tokens, CRT effects, the stamp, reduced motion, the four screens (with consent on the Setup screen), the dashboard, demo mode, audio and accessibility. Became `src/ui`, `src/demo` and `src/audio`. |
+| `interview-monitoring` | Defined the out-of-frame and possible-phone-use checks, the consent notice, the hedged wording, what is stored and the known false-positive causes. Became `src/monitoring` and the incidents page of the report. |
 | `frontend-contract` | Lists the data the UI reads from the tracking and fusion code, field by field, and what the UI does to those objects, so the computer vision side can see what it must keep working. |
 
 The criteria map to tests. For example, "no snapshot below 75%" is tested at 74.99 and 75.01 in `src/fusion/fusion.test.ts`, and a four-seed run checks that every alert is above 75% and at least 10 s apart. The demo timing is tested in `src/demo/demo.test.ts`.
@@ -142,7 +153,7 @@ Kiro hooks have no commit trigger, so the commit-time check is a git hook. Enabl
 .kiro/{specs,steering,hooks}
 public/models/        face_landmarker.task and WASM (same origin, no CDN)
 scripts/              check-no-network.mjs, check-tokens.mjs
-docs/                 DEMO_SCRIPT.md, VIDEO_OUTLINE.md, VERIFICATION.md
+docs/                 DEMO_SCRIPT.md, VIDEO_OUTLINE.md, VERIFICATION.md, FALSE_POSITIVES.md, example-report-demo.pdf
 src/
   capture/            sources, frame loop, FPS governor, face select, compatibility
   tracking/           model loader, features, blink, saccades, baseline, overlay, tracker
@@ -150,6 +161,7 @@ src/
   fusion/             config, fusion math, alert gate, engine
   speech/             SpeechRecognition wrapper
   evidence/           annotation, store (memory + IndexedDB), cap, explanations
+  monitoring/         out-of-frame and possible-phone-use checks: pure modules, a React hook, the optional object detector
   report/             observation summary, timeline chart, PDF builder
   demo/               scripted scenario, player, synthetic landmarks
   audio/              Web Audio alert sounds
@@ -166,6 +178,7 @@ src/
   - **When it is off:** Fovea never creates a speech recognizer and never asks for the microphone (the webcam is requested for video only). The app runs on visual signals alone and shows "SPEECH: OFF (VISUAL SIGNALS ONLY)". The two speech signals are shown as disabled.
   - **When it is on:** Chrome and Edge may send microphone audio to their own speech service for transcription. Fovea does not control that service. This is the one place audio may leave the device, and the app shows a privacy note while it is listening. Pausing the session stops recognition. The webcam stream itself never carries audio: the browser's speech recognition opens its own microphone capture, so the microphone permission prompt comes from that, after the session starts. Recognition uses your browser language, which the Setup screen says next to the checkbox.
   - **Demo mode never uses the microphone**, whatever the checkbox says.
+- **Interview checks stay on the device too.** The out-of-frame and phone-use checks use the same tracker output, make no network request, and store only incident records (and an optional small snapshot). The optional phone-object detector loads its bundled model from this site (`public/models`), not from a CDN.
 - **Camera and microphone permission** are requested by the browser. The setup screen shows their state.
 - **Screen capture and audio.** Zoom / Teams capture asks the browser for video only (`getDisplayMedia` with `audio: false`). The shared tab's audio is requested only when speech analysis is switched on, and even then Fovea does not analyze or record it: the video element is muted and the app only checks whether an audio track exists, to show the "NO TAB AUDIO" note. That request is not the microphone. With speech off, no "NO TAB AUDIO" note is shown, because no audio was requested.
 - **A quiet Network tab is not proof about speech.** After the model loads, Fovea itself should make no requests, and that has not been checked in a real browser yet. With speech on, the audio transfer is made by the browser's speech service and may not appear as ordinary requests in the page's Network tab, so do not use a quiet tab to claim that no audio leaves the device.
@@ -220,8 +233,10 @@ The manual steps that would verify each row are in [docs/VERIFICATION.md](docs/V
 ## Limitations
 
 - Thresholds are tuned on synthetic gaze data. Expect to adjust them with the **D** panel on real faces.
+- **The interview checks (out of frame, possible phone use) have not been tried on a real person or camera.** Their thresholds are starting values (see `src/monitoring/config.ts`) and are not in the **D** panel. The head pitch sign is unchecked. The phone-object check uses a bundled EfficientDet-Lite0 model (its source, license and checksum are in `public/models/README.md`) that has not been tried on a real camera, phones are small and often missed, and a quiet object check does not mean there was no phone. Notes, a second monitor, glasses glare, a low or off-centre camera and atypical eye movement can all look like phone use. Nothing here is a finding. See [docs/FALSE_POSITIVES.md](docs/FALSE_POSITIVES.md).
 - All analysis runs on the main thread. There is no worker, and the offscreen frame is a detached canvas, not `OffscreenCanvas`.
 - Contradiction detection is keyword based and can miss context or flag harmless corrections.
+- Which direction counts as the reading drift has not been checked on real data. The detector looks for a slow drift in one fixed direction followed by a fast return, and that direction may be mirrored for left-to-right text (see the known issue in .kiro/steering/gaze-convention.md). The report and its explanations therefore say "in one direction" and never name a side. Each event caption shows the reason behind the strongest signal, and the full list of reasons is on the same page.
 - Speech recognition hears only the microphone. In Zoom/Teams mode the remote speaker is transcribed only if their audio reaches the microphone, for example through speakers.
 - Chrome shares audio only when a tab is shared. Window sharing has no audio, and with speech analysis on the app says so.
 - Pause keeps the camera on. Resuming clears the live engine state and the recent sample buffer, so claim history (for contradictions) and the alert cooldown restart after a pause. Pause is not available in demo mode.
@@ -232,7 +247,7 @@ The manual steps that would verify each row are in [docs/VERIFICATION.md](docs/V
 - **The video quality check is a simple pixel test, not a full quality model, and its numbers are starting values.** It averages a 256x144 capture down to a 64x36 grid and measures brightness, contrast and the variance of a Laplacian there, using the metrics together: a picture is "dark" when it is dim AND low in contrast (brightness below 20 and contrast below 25) or flat (contrast below 4), and "blurry" when its sharpness is low (below 4) AND low for its contrast (below 0.006 of contrast squared). A state starts after 1.5 s of continuous bad samples (at least 3), ends after 1 s of continuous good ones (at least 2), and is only left through wider limits, so noise around a limit does not flicker it. The aim is no notice in normal use, so the check is deliberately slow and conservative. It has been tested on synthetic pictures only and has not been tried on a real webcam. It catches a heavy defocus or a flat or black picture, not a mild blur. A very soft, clean, dim picture is the plausible case closest to a false notice. A frozen picture (for example a minimized shared window that stops updating) is still sharp, so it is not caught. A white-out is reported as "too dark". Seconds with an unusable picture are kept in the timeline at 0%, so the band times count them as Normal, and the report cover says so. In a development build the raw numbers are logged to the console (`[quality]`, and `window.__foveaQuality`) so the limits can be tuned on real hardware. Steps are in docs/VERIFICATION.md, section 14, and the limit values are at the top of `src/capture/frameQuality.ts`.
 - Tested against Chrome and Edge desktop only. Other browsers get a compatibility notice.
 - The first-load budget (under 3 s) has **not been measured in a browser**. From the production build output:
-  - **First page load:** about 138.8 kB transferred (JS 85.7 kB gzipped, CSS 4.4 kB gzipped, three font files 48 kB). The built `index.html` references only the main script and stylesheet, and the main script reaches the PDF code and MediaPipe only through dynamic imports.
+  - **First page load:** about 151 kB transferred (JS 98.6 kB gzipped, CSS 4.6 kB gzipped, three font files 48 kB). The built `index.html` references only the main script and stylesheet, and the main script reaches the PDF code and MediaPipe only through dynamic imports.
   - **Lazy-loaded, not part of it:** MediaPipe (41 kB gzipped) loads when you press Start. The PDF code (125 kB gzipped plus its optional chunks) is fetched in the background when calibration starts, so it is ready before you end the session.
   - **Model files:** the face model and WASM are about 15 MB uncompressed (3.7 MB model plus an 11 MB WASM file) and also load at Start. So time to first tracking depends on the connection and on whether the host compresses WASM.
   - **To measure it:** run `npm run build && npm run preview`, then use DevTools Lighthouse or Performance with network throttling.

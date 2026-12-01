@@ -44,3 +44,15 @@ With speech analysis off, no network requests after the model files load. With s
 - All weights and thresholds live in `src/fusion/config.ts`.
 - Unit tests sit next to detectors as `*.test.ts` using synthetic landmark sequences.
 - UI components import shared types from `src/ui/contract.ts`.
+
+## Optional object detector
+
+The optional phone-object check uses the MediaPipe ObjectDetector with a `.tflite` model bundled under `public/models/` and the same local WASM files as the face model. Nothing is loaded from a CDN. The loader is `src/monitoring/objectLoader.ts`. It calls no network API itself, so `npm run check:network` still passes, and it is the second place that asks MediaPipe to read a model file. It runs about once a second, only when the user ticks the option, and failure to load it never stops the session.
+
+**Status:** the model `public/models/efficientdet_lite0.tflite` (EfficientDet-Lite0 int8, 4,602,795 bytes, Apache-2.0) is in the repository. Its source URL, SHA-256 and license are in `public/models/README.md`. It is requested only when the user ticks the option, and only from this site.
+
+Checked in headless Edge: with the option ticked the page requested that one file and nothing from another origin, and no detector failure was logged. Unticked, the file is never requested.
+
+**Delegate: CPU only.** In the same headless run, on 640 x 360 frames, the GPU delegate's first call took about 2.4 s, which would freeze the picture for that long at the start of calibration. The CPU delegate's first call took 87 ms. After the first call the GPU was faster (about 34 ms per detection against about 49 ms), but the check runs about once a second, so the extra 15 ms is small. The loader (`src/monitoring/objectLoader.ts`) therefore asks for the CPU delegate and never the GPU one, and a unit test (`src/monitoring/objectLoader.test.ts`) pins that. These numbers came from a software renderer on one machine, so a real GPU may behave differently.
+
+**Not checked:** how well it sees a real phone on a real camera, and its speed and any pause on real hardware. If the file is missing or fails, ticking the option logs a "phone-object check unavailable" camera issue and the other checks carry on.

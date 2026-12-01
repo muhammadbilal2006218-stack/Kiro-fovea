@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Baseline } from '../detectors/types';
 import type { GazePoint } from '../evidence/gazeLog';
-import { shapeGazeData, thinPlot } from './gazeSummary';
+import { plotAxisLabels, plotPoint, shapeGazeData, thinPlot } from './gazeSummary';
 
 const baseline: Baseline = {
   durationMs: 10000,
@@ -116,5 +116,77 @@ describe('thinPlot', () => {
     const out = thinPlot(plot, 1500);
     expect(out.length).toBeLessThan(2200);
     expect(out.filter((p) => p.flagged)).toHaveLength(2);
+  });
+});
+
+describe('plot orientation: av > 0 is DOWN and ah > 0 is the subject\'s LEFT', () => {
+  // A 84 x 62 mm plot at (16, 40). The dots and the axis labels must agree, so a swap of UP and DOWN fails here.
+  const box = { x: 16, y: 40, w: 84, h: 62 };
+  const xr = 30;
+  const yr = 20;
+  const cx = box.x + box.w / 2;
+  const cy = box.y + box.h / 2;
+  const labels = plotAxisLabels(box);
+
+  it('puts straight ahead in the centre', () => {
+    const p = plotPoint(0, 0, xr, yr, box);
+    expect(p.x).toBeCloseTo(cx, 9);
+    expect(p.y).toBeCloseTo(cy, 9);
+  });
+
+  it('puts a downward gaze (av > 0) BELOW the centre, nearer the DOWN label than the UP label', () => {
+    const p = plotPoint(0, 10, xr, yr, box);
+    expect(p.y).toBeGreaterThan(cy); // PDF y grows downward
+    expect(Math.abs(p.y - labels.down.y)).toBeLessThan(Math.abs(p.y - labels.up.y));
+  });
+
+  it('puts an upward gaze (av < 0) ABOVE the centre, nearer the UP label than the DOWN label', () => {
+    const p = plotPoint(0, -10, xr, yr, box);
+    expect(p.y).toBeLessThan(cy);
+    expect(Math.abs(p.y - labels.up.y)).toBeLessThan(Math.abs(p.y - labels.down.y));
+  });
+
+  it('keeps the UP label above the plot and the DOWN label below it', () => {
+    expect(labels.up.y).toBeLessThan(box.y);
+    expect(labels.down.y).toBeGreaterThan(box.y + box.h);
+    expect(labels.up.x).toBeCloseTo(cx, 9);
+    expect(labels.down.x).toBeCloseTo(cx, 9);
+  });
+
+  it('puts ah > 0 (the subject\'s left) on the left of the centre, nearer the SUBJECT\'S LEFT label', () => {
+    const p = plotPoint(15, 0, xr, yr, box);
+    expect(p.x).toBeLessThan(cx);
+    expect(Math.abs(p.x - labels.subjectLeft.x)).toBeLessThan(Math.abs(p.x - labels.subjectRight.x));
+  });
+
+  it('puts ah < 0 (the subject\'s right) on the right of the centre, nearer the SUBJECT\'S RIGHT label', () => {
+    const p = plotPoint(-15, 0, xr, yr, box);
+    expect(p.x).toBeGreaterThan(cx);
+    expect(Math.abs(p.x - labels.subjectRight.x)).toBeLessThan(Math.abs(p.x - labels.subjectLeft.x));
+  });
+
+  it('keeps the two axes independent: a vertical value never moves the dot sideways, and the reverse', () => {
+    expect(plotPoint(0, 17, xr, yr, box).x).toBeCloseTo(cx, 9);
+    expect(plotPoint(21, 0, xr, yr, box).y).toBeCloseTo(cy, 9);
+  });
+
+  it('is symmetric about the centre, and holds values beyond the edge at the edge', () => {
+    const a = plotPoint(10, 8, xr, yr, box);
+    const b = plotPoint(-10, -8, xr, yr, box);
+    expect(a.x + b.x).toBeCloseTo(2 * cx, 9);
+    expect(a.y + b.y).toBeCloseTo(2 * cy, 9);
+    const far = plotPoint(500, 500, xr, yr, box);
+    expect(far.x).toBeCloseTo(box.x, 9);
+    expect(far.y).toBeCloseTo(box.y + box.h, 9);
+  });
+
+  it('agrees with the direction bins: a sample binned DOWN is drawn below the centre, one binned UP above it', () => {
+    const base = { gazeSpreadH: 2, gazeSpreadV: 2 } as Parameters<typeof shapeGazeData>[2];
+    const down = shapeGazeData([{ tMs: 0, ah: 0, av: 8 }], [], base as never);
+    const up = shapeGazeData([{ tMs: 0, ah: 0, av: -8 }], [], base as never);
+    expect(down.bins.find((b) => b.ms > 0)?.direction).toBe('down');
+    expect(up.bins.find((b) => b.ms > 0)?.direction).toBe('up');
+    expect(plotPoint(down.plot[0].ah, down.plot[0].av, xr, yr, box).y).toBeGreaterThan(cy);
+    expect(plotPoint(up.plot[0].ah, up.plot[0].av, xr, yr, box).y).toBeLessThan(cy);
   });
 });

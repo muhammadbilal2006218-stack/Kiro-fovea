@@ -36,3 +36,10 @@ The app has four screens, switched by state:
 ## Audience
 
 Hackathon judges (Kiroween) and interviewers reviewing remote candidates. Tone: clinical, terse, noir.
+
+## Interview monitoring (out of frame, possible phone use)
+
+- These checks flag moments for a human reviewer. They never end, fail or reject an interview, and no text may say a candidate cheated. Use "possible phone use" and "pattern consistent with reading from a screen below the camera".
+- The consent notice lists exactly what is checked and what is stored before monitoring starts. Only event data is stored, never continuous video.
+- A "This interview allows notes" mode switches the phone-use check off. Every incident can be marked "Reviewed, no concern".
+- Known false-positive causes are in `docs/FALSE_POSITIVES.md`. Keep that list current when the checks change.

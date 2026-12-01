@@ -200,6 +200,14 @@ Do not use the mouse for this whole section. Use Tab, Shift+Tab, Enter, Space, a
 - [ ] A visible focus ring appears on every interactive element, and focus is never lost into an invisible place.
 - [ ] With two faces on screen (section 7): **Lock next face** and **Release lock** work from the keyboard.
 
+Report preview focus (changed after the first verification run; re-check with the keyboard and then with a screen reader):
+
+- [ ] Press **End session + report** with Enter. When the report opens, focus is on **Close**. Leave it for 10 seconds while the page keeps updating: focus stays where you put it and does not jump back to Close.
+- [ ] Tab and Shift+Tab cycle between **Download PDF** and **Close** only. The preview frame is not a Tab stop, and focus never reaches the page behind.
+- [ ] Press Escape. The preview closes. After the session has ended, **End session + report** is disabled, so focus lands on the FOVEA heading, not on the page body.
+- [ ] Focus **Preview report** and press Enter, then press Escape or activate **Close**. Focus returns to **Preview report**.
+- [ ] Click inside the PDF with the mouse, then press Tab and Escape. Write down what happens. Keys pressed inside the PDF viewer are handled by the viewer and may not reach the page, so Escape may do nothing there. **Download PDF** and **Close** still work with Tab and Shift+Tab.
+
 ## 9. Screen reader announcements
 
 Use NVDA with Chrome, or Narrator with Edge. Start the screen reader before the demo. Use the demo so the timing is predictable.
@@ -215,6 +223,14 @@ Use NVDA with Chrome, or Narrator with Edge. Start the screen reader before the 
 - [ ] The gauge reads a value and band (for example "82% ALERT") when you navigate to it.
 - [ ] With a live webcam: pressing Pause announces "Analysis paused. The camera stays on." and Resume announces "Analysis resumed."
 - [ ] No announcement is repeated or drowned out in a way that hides an alert.
+
+Calibration, the demo note and the report preview (changed after the first verification run):
+
+- [ ] During the 10 second calibration the screen reader says "Measuring baseline." once, then "Measuring baseline: 25 percent.", 50 percent and 75 percent. It does not read a new number every tenth of a second. Moving to the progress ring still reads "Calibration progress" and its value.
+- [ ] When the calibration is on hold ("On hold: waiting for usable video...") or has no subject ("No subject: face the camera..."), that text is read once when it appears, not repeatedly.
+- [ ] While the demo runs, the amber "DEMO MODE: scripted simulation..." note is not read out on its own as its percentage changes. Moving to it with the screen reader's reading keys still reads it. Band changes and alerts are still announced.
+- [ ] When the report opens, "REPORT PREVIEW" and the focused **Close** button are announced. When it closes, the new focus target is announced.
+- [ ] The telemetry line on the dashboard says "CALIBRATING BASELINE n%" only while the tracker is calibrating. If you hear it repeating the number during a recalibration, write it in the results log (it was not changed and was not seen in any run).
 
 ## 10. Agent Hooks panel
 
@@ -255,6 +271,10 @@ Alignment and gaze direction (real webcam):
 - [ ] Move your face to the edge of the frame and trigger an event. The close-up is still produced or is replaced by "Eye close-up not available for this event". The alert and the full photo are not affected, and nothing throws in the console.
 - [ ] Cover the camera or turn away, then trigger an event with **1**. The event is still stored, with the notice instead of a close-up.
 
+Handedness of the arrow and the caption:
+
+- [ ] In a close-up the arrow is drawn on the picture exactly as the camera saw it, while the caption is in the subject's own view. On an unmirrored webcam, look clearly to YOUR left. The caption says "toward the subject's left" and the arrow points toward the RIGHT of the picture. Check that this reads sensibly, and decide whether a one-line note on the page would help a reviewer.
+- [ ] If you have the CV branch's debug harness (`feat/cv`, "Raw sign test" row), look to your own right. The harness should show `x` positive and `ah` negative, and the PDF caption and the plot should say the subject's right. If they disagree, write it in the results log.
 Before / during / after strip:
 
 - [ ] On an event, the strip shows up to five small crops labeled about -4.0 s, -2.0 s, DURING, +2.0 s and +4.0 s. They show the eye region at those moments. Offsets can differ by up to a second, because the labels use the real capture times.
@@ -268,6 +288,12 @@ Gaze summary page:
 - [ ] The session eye-contact ratio and the calibration baseline ratio are both shown. The wording says a difference is a description and not a finding.
 - [ ] The scatter plot shows dots around the center, a dashed box for the away limits, and red dots near flagged moments. The subject's right is on the right of the plot.
 - [ ] A session with no face found for its whole length (cover the camera after calibrating) prints "No gaze data was recorded in this session." instead of an empty chart.
+
+Direction wording and the caption:
+
+- [ ] Under the direction breakdown a small note says LEFT, RIGHT, UP and DOWN count only gaze within the away limits (14 deg sideways, 12 deg up or down), and that anything beyond them is counted as AWAY.
+- [ ] Look clearly down at the keyboard for a few seconds, then clearly up at the ceiling. In the scatter plot the downward dots sit below the centre, next to the DOWN label, and the upward dots sit above it, next to UP. If they are the other way round, write it in the results log (the sign of head pitch has not been checked on a real face).
+- [ ] On an event page the caption's REASON is the strongest cause (for example the held-away gaze), not simply the first line of the list below it. The full list of reasons is still on the page.
 
 Cost, caps and wipe:
 
@@ -288,6 +314,14 @@ Labels and announcements:
 - [ ] The event photo in the PDF is stamped with the same label in its footer, and the event page heading reads "EVENT 1: POSSIBLE AI READING".
 - [ ] Nowhere on the Landing, Setup, dashboard or PDF do the words "AI DETECTED", "FALSE", "forensic" or "integrity" appear as a label or title.
 - [ ] The contradiction box on the transcript panel is headed POSSIBLE INCONSISTENCY (FOR HUMAN REVIEW).
+
+Reading wording:
+
+- [ ] No event page, caption or methodology text says "left to right". The reading sentence says the gaze drifted slowly "in one direction" and swept back, "at least once" for a single cycle and "at least N times" for more.
+- [ ] The methodology page says "repeated slow drifts of the gaze in one direction".
+- [ ] The middle band is called Elevated on the gauge, in the band-change announcement and in the PDF, and the word Suspicious appears nowhere on screen or in the PDF.
+- [ ] Open a downloaded PDF and look at its title in the viewer's tab or Document Properties. It reads "Fovea gaze observation report" followed by the case ID, with no "dossier".
+- [ ] The speech checkbox on Setup reads "Enable speech analysis (may send mic audio to your browser's speech service)", with "may send" and not "sends".
 
 Privacy wording:
 
@@ -360,6 +394,146 @@ Other states:
 
 Write one line per failed or surprising step. Leave it empty if nothing went wrong.
 
+Phase 5 agent run. Method: Edge 158 headless driven over the DevTools protocol by throwaway scripts (not in the repo), against the production preview build (and the dev server for section 14). Offline was emulated in the browser (`Network.emulateNetworkConditions`), not by switching Wi-Fi off. The webcam was a synthetic canvas stream with no face, and most runs used Demo Mode. Key presses were sent as real key events. Nothing below was done on a real camera, with a screen reader, in a PDF viewer, or by a person. No checkbox in this file was ticked. Status key: PASS (agent, headless, synthetic), PARTLY, FAIL, NOT RUN (reason). "DOM text" means the text in the page's live regions was read. It does not mean a screen reader read it out.
+
 | Section and step | What happened |
 |---|---|
-| | |
+| 5.1 | PASS. On Landing and Setup the only requests were `index-*.js`, `index-*.css`, two fonts and the favicon. No `buildReport-*.js`. |
+| 5.2 | PASS. After Start demo, `/assets/buildReport-*.js` was in the request list within 1.5 s, with no message on screen. |
+| 5.3 | PASS. The request list had 7 entries before the report and 7 after. All same-origin. |
+| 5.4, 5.5 | PASS with a caveat. Offline was set about 3 s into the demo with the builder already loaded. The report preview opened and a valid PDF (`%PDF-1.3`, 6 pages, 1.98 MB) was read back from the preview frame. The script pressed End session + report at about 25 s instead of waiting for the demo's own end. The online run did open the report by itself. |
+| 5.6, 5.7 | PASS with a caveat. The builder file was blocked by URL (`Network.setBlockedURLs`), not by Offline throttling. No message during the demo. The script pressed End session + report at about 27 s. REPORT BUILDER NOT LOADED appeared with a Try again button. The 60 s timing was not observed. |
+| 5.8 | PARTLY. After unblocking, Try again opened the report. That the browser's `online` event starts a `buildReport-*.js` request by itself was NOT verified. |
+| 5.9 | NOT RUN. Needs a real webcam session and the model. |
+| Network, speech off (asked for in the brief) | PASS for the demo run: 7 resource entries, all same-origin. Limit: this is the page's resource list, not a full network log. Webcam path not run. |
+| 8.1 | PASS. Tab reached BEGIN SETUP then TRY DEMO MODE. Every stop had a non-empty outline or box-shadow. Whether the ring looks clearly visible was not judged. |
+| 8.2 | PASS. Enter on Try demo mode: focus on the SETUP heading, title "Setup \| Fovea". |
+| 8.3 | PARTLY. Entering Setup through Try demo mode selects the demo source, so the walk was: source radios, consent checkbox, Back, footer checkbox. The speech checkbox is disabled in demo and was skipped. Start was skipped while disabled, and "Confirm that all participants agree" stayed on screen. ArrowRight twice moved the selection to Demo mode. Space ticked consent, and Start then took focus. The webcam-source stops (camera select, Check camera, speech checkbox) were NOT RUN. |
+| 8.4 | PASS. Enter on Start demo: focus on CALIBRATING BASELINE, title "Calibrating baseline \| Fovea". Cancel was the first Tab stop. |
+| 8.5 | PASS. Dashboard: focus on the FOVEA heading, title "Dashboard \| Fovea". |
+| 8.6 | PASS. From the start of the page the first Tab stop was "Skip to live panels". Enter moved focus to `main#live-main`. |
+| 8.7 | PARTLY. In Demo Mode the Tab order was End session + report, Exit demo, Wipe session data, Sound, Why?, two footer checkboxes. Start, Pause and Preview report are disabled in demo and were skipped. Enter on End session opened the preview. Enter on Wipe opened the confirmation. Start, Pause and Preview report were NOT RUN. |
+| 8.8 | PASS. Wipe opened a confirmation (CONFIRM WIPE and CANCEL). Escape closed it and focus returned to the Wipe button. |
+| 8.9 | PASS. D opened the panel and focus moved to "CLOSE (D)". ArrowRight twice moved the first slider from 0.85 to 0.87 (set back afterwards). Escape closed the panel and focus returned to the Sound button that had it before. |
+| 8.10 | PASS. M toggled SOUND ON and SOUND OFF. Key 1 raised a POSSIBLE AI READING at 91% marked "(MANUAL SCENARIO)" about 4 s later. Key 2 raised the POSSIBLE INCONSISTENCY stamp about 1 s later. |
+| 8.11 | PASS. With "Single-key shortcuts" unticked (Space on the checkbox), M, D, 1 and 2 did nothing. Ticked again, M worked. |
+| 8.12 | PASS in the DOM. Unticking "CRT effects" took the page from 2 overlay elements to 0. How it looks was not viewed. |
+| 8.13 | PARTLY, and surprising. When the report opened, focus was on Close. In Edge headless, Tab went Close, then the preview frame, and after that focus ended on the document body. Download PDF was not reached in 8 Tab presses, and Escape did nothing while focus was on the body. This matches the known limit in the README (the PDF frame is outside the focus trap), but headless Edge has no browser toolbar, so it is not conclusive. When the preview was opened with End session and closed with Escape, focus landed on the body, because the End session button that had focus is disabled once the session ends. A keyboard user loses their place. |
+| 8.14 | PARTLY. All 25 or so stops on Landing, Setup, Calibration and the dashboard had a ring. The preview frame had none, and focus on the body is invisible. |
+| 8.15 | NOT RUN. Needs two faces. |
+| 9.1 | PARTLY. DOM only: focus moved to the heading on each screen change (SETUP, CALIBRATING BASELINE, FOVEA). Whether a screen reader reads them was NOT RUN. |
+| 9.2 | PARTLY. DOM only: the ring is `role=progressbar`, label "Calibration progress", value 15 at the time read. |
+| 9.3 | PASS (DOM text). A polite region got "Calibration complete. Live dashboard." at 10.1 s. |
+| 9.4 | PASS (DOM text). "Confidence band: Elevated." at 21.0 s and "Confidence band: Alert." at 24.6 s. Later changes were announced at 31.5 s (Elevated), 35.9 s (Normal), 40.8 s (Alert), 51.2 s (Elevated) and 57.7 s (Normal). Eight band announcements in 60 s, not one per tick. |
+| 9.5 | PASS (DOM text). Assertive region at 26.6 s: "POSSIBLE AI READING at 89%. Gaze pattern resembles line-by-line reading. Indicator for human review." |
+| 9.6 | PARTLY. The transcript showed both quotes at 39.0 s. The box is `role="alert"` in `TranscriptPanel.tsx`. My region log recorded the transcript region and not the box itself, so the announcement of the box was not confirmed. |
+| 9.7 | PASS (DOM text). Assertive region at 40.0 s: "POSSIBLE INCONSISTENCY at 82%. A possible inconsistency coincided with unusual gaze signals. Indicator for human review." |
+| 9.8, 9.9, 9.10 | NOT RUN. The timeline text list and the gauge's accessible name were not read from the DOM. Pause and Resume need a live webcam. |
+| 9.11 | Surprising. Two polite `role=status` regions change very often, with no screen reader to show what happens. The calibration line "MEASURING BASELINE n%" changed about every 0.1 s (about 100 updates in 10 s). The amber demo note "... (21%)" changed about every 0.6 s for the whole 60 s (about 100 updates). A screen reader may read many of these and drown out other announcements. Check this first when you run section 9. An sr-only status region also showed "IDLE" at the end of the session. |
+| 8.13 and 9.11 after the fix (agent re-run, headless Edge, production build) | PASS for the DOM and focus only. Calibration live text now changes four times in the 10 s ("Measuring baseline.", then 25, 50 and 75 percent) instead of about 100 times. The demo note is no longer a live region. Over a whole 60 s demo the page's live regions changed 26 times (raw DOM mutation records: band changes, alerts, calibration steps, transcript lines, event counts), instead of about 200. Preview: it opened on Close, focus stayed on Close for 2.5 s while the app kept rendering, Tab and Shift+Tab cycled Download PDF and Close only, and Escape closed it. After the auto-open, focus went to the FOVEA heading (End session is disabled by then). When opened from Preview report, focus went back to Preview report, both with Escape and with Enter on Close. NOT verified: a real screen reader, and what happens after clicking inside the PDF with the mouse (keys inside the viewer do not reach the page). The telemetry line can still show "CALIBRATING BASELINE n%" in a polite region during a recalibration. It was not seen in any run and was not changed. |
+| 12.1 to 12.7 (close-up alignment, arrow direction, caption side, edge of frame, covered camera, handedness, CV harness) | NOT RUN. Need a real face and webcam, or the CV branch harness. |
+| 12.8 (strip) | PARTLY. The Demo PDF shows five labels on each event page: "-4.5 s BEFORE, -2.5 s BEFORE, DURING, +2.0 s AFTER, +4.0 s AFTER" on event 1 and "-4.0 s, -2.0 s, DURING, +2.0 s, +4.0 s" on event 2. The crops themselves were not viewed (no PDF viewer). |
+| 12.9, 12.10 (after crops with a short or paused ending) | NOT RUN. |
+| 12.11 | PASS. In the Demo PDF the gaze summary is page 3, right after the observation summary. Direction times add to 49 s against 50 s observed gaze time. Percentages add to 99. Both are rounding. |
+| 12.12 | NOT RUN. Needs a person looking away for a known time. |
+| 12.13 | PASS (text). Both ratios are printed (0.66 and 1.00) with "A difference between the two numbers is a description, not a finding." |
+| 12.14 | PARTLY. The page has the UP, DOWN, SUBJECT'S LEFT and SUBJECT'S RIGHT labels and a legend that names the dashed away box and the red dots. The dots and box were not viewed. A unit test covers the up and down mapping. |
+| 12.15 | NOT RUN. Needs a session with no face found. |
+| 12.16 | PASS (text). The away-limits note (14 deg sideways, 12 deg up or down) is under the breakdown. |
+| 12.17 | NOT RUN. Needs a person looking down and up. |
+| 12.18 | PARTLY. Event 1's REASON is the reading-pattern line, which matches its strongest signal (reading pattern 59.5 pts). The full list is on the page. Event 2 was not checked. |
+| 12.19, 12.20 | NOT RUN. Need a live session (frame rate, memory) and more than 25 events. |
+| 12.21 | PASS. After a reload, Review stored session offered the stored session. Its button for the report is End session + report (Preview report stays disabled until it is built). It built a 7-page PDF that includes GAZE SUMMARY and "MANUAL SCENARIO" for the forced event. |
+| 12.22 | PASS. After Wipe session data and CONFIRM WIPE, the IndexedDB `fovea-session` (version 2) had `events`, `gaze`, `meta` and `timeline` all at 0 records, and the screen went back to SETUP. |
+| 12.23 | NOT RUN for layout (no PDF viewer). Text only: the PDF says eye images stay on this device only and are removed by Wipe session data. |
+| 13.1 (stamp width) | PASS. POSSIBLE INCONSISTENCY at 1280, 640 and 360 px wide: the stamp box sat inside the video stage each time, wrapped onto two lines (screenshots for 1280 and 360), and was not cut off. |
+| 13.2 | PARTLY. Both alert strings above match the step (DOM text). `Stamp.tsx` is `aria-hidden`. A real screen reader was NOT RUN. |
+| 13.3 | PARTLY. The event heading reads "EVENT 1: POSSIBLE AI READING". The stamp inside the photo's footer is part of the image and was not viewed. |
+| 13.4 | PASS. None of "AI DETECTED", "FALSE", "forensic", "integrity", "suspicious", "dossier" or "left to right" appeared on Landing, Setup (webcam and demo), the dashboard in Demo Mode, or in the Demo PDF text. |
+| 13.5 | NOT RUN in the browser. The heading text is a constant covered by a unit test. |
+| 13.6 | PARTLY. The Demo PDF has "in one direction" and "at least 2 times" and no "left to right". The single-cycle wording ("at least once") was NOT RUN. |
+| 13.7 | PASS (text). The methodology says "repeated slow drifts of the gaze in one direction". |
+| 13.8 | PARTLY. "Elevated" is in the PDF and the announcement. "Suspicious" does not appear. I did not read the word on the gauge face. |
+| 13.9 | PASS for the PDF metadata text: "Fovea gaze observation report FOV-...", no "dossier". Not viewed in a PDF viewer. |
+| 13.10 | PASS. Label reads "Enable speech analysis (may send mic audio to your browser's speech service)". |
+| 13.11 | PARTLY. Landing and Setup each say nothing is uploaded, that Chrome and Edge may send audio, and that photos and reports stay on the device and are removed by Wipe session data. The note shown while listening was NOT RUN (needs speech on). |
+| 13.12 | PASS (text). The last PDF page is PRIVACY AND DATA HANDLING and says the same three things. |
+| 13.13 | PASS. Setup shows "Recognition uses your browser language." |
+| 13.14 | PARTLY. With the speech API removed: unticked shows no message on Landing or Setup. Ticked, Setup shows "Speech recognition is not available in this browser. Analysis will use visual signals only." The dashboard notice was NOT RUN. |
+| 13.15 to 13.18 | NOT RUN. Need a real webcam and microphone (prompts, one capture, no prompt when unticked). In the Demo PDF the cover line is "Speech analysis: not used (demo mode)". The enabled and "not enabled (by choice)" lines were not seen. |
+| 14, no false notice (dim, light off 0.9 s, hand over lens 1 s) | PASS on a synthetic scene during calibration. Dim picture (brightness 59.7, contrast 9) gave no notice. Dark for 0.9 s and for 1.0 s gave no notice. |
+| 14, lens covered | PASS during calibration. VIDEO TOO DARK appeared 2.1 s after covering (brightness 4, contrast 0). Panel read "ON HOLD: waiting for usable video". NO SUBJECT was not shown. No sound was checked. The live region held "Video too dark. Analysis is on hold...". |
+| 14, uncovered | PASS. Notice cleared 1.3 s after uncovering. Live region then read "Video quality is back to normal. Analysis continues." Whether the ring restarts from 0 and runs 10 s was NOT checked (a face-less stream never completes calibration). |
+| 14, flat pink picture (finger) | PASS. Reported as VIDEO TOO DARK after 1.9 s. |
+| 14, plain grey wall | Surprising. A flat grey picture at brightness 128, contrast 0 was reported VIDEO TOO DARK after 2.2 s. This follows the "contrast below 4" rule in the doc, so a plain wall in good light shows the notice. Needs a decision on whether that is wanted. |
+| 14, blur | Surprising. A 14 px Gaussian blur of the synthetic scene was not flagged (sharpness 16.8, relative 0.0545, raw `ok`). The doc says only heavy defocus should trigger it. Whether 14 px counts as heavy needs a real-camera judgment. |
+| 14, Cancel with notice showing | PASS. Cancel returned to Setup. Minor finding: the screen-reader-only live region still contains "Video too dark..." after Cancel. Nothing visible remains. |
+| 14, everything that needs a face or the dashboard | NOT RUN. A synthetic stream has no face, so calibration never completes. This covers: no alert, photo or strip while the video is unusable; pressing 1 or 2 doing nothing; the report cover line and flat 0% timeline; Pause and Resume with a notice; the baseline staying; the 5-minute session; frame rate; camera switch; stored-session reload. No browser test covers "no alert or photo or strip during unusable video". Only the classifier and tracker have unit tests. The suppression itself lives in `App.tsx` `process()` and has none. |
+| 14, real-camera numbers, autofocus, shake, fast head movement, Zoom/Teams minimize, DRM window | NOT RUN. Needs hardware. |
+| 14, production bundle has no `[quality]` lines | NOT RUN. |
+| 16, agent run (headless Edge 158, production preview, synthetic camera with no face) | PASS for these only. Setup shows "3. INTERVIEW CHECKS" before "4. CONSENT" with the whole consent notice, and the defaults are the checks on, notes, object check and snapshots off, and an empty candidate ID limited to 60 characters. With the camera denied, the message names the cause. After a later successful start a CAMERA ACCESS DENIED incident is stored at T+00:00, and covering the lens adds a VIDEO UNUSABLE incident at T+00:05. Both are in IndexedDB version 3. No request went to another origin. After a reload, Review stored session lists both in the panel (status NOT RUNNING, warnings 0/5). Clicking "Reviewed, no concern" shows the reviewed text and stores "no_concern". The PDF has "INCIDENTS FOR HUMAN REVIEW" with both incidents, a Session ID equal to the case ID, and no accusing words. Wipe session data empties the incidents store. A version 2 database (one event, a meta record, a timeline) upgrades to version 3 with its data kept, shows no checks panel, and builds a report with no incidents page. |
+| 16, everything else | NOT RUN. A synthetic camera has no face, so calibration never finishes. That means the out-of-frame banner, the counter and the cooldown, the phone-use signals and incidents, snapshots, the beep, a hidden tab and pause could not be tried in a browser. They are covered by unit tests of the pure code only. Also NOT RUN: any real person, phone or camera; the phone-object check on a real phone and camera; and a screen reader. |
+| 16, phone-object model (agent run, headless Edge 158, production preview, synthetic camera) | PASS for these only. With the option ticked, a session start requested `/models/efficientdet_lite0.tflite` from this site (4,602,795 bytes) and nothing from another origin. No request failed and no object-detector incident was logged over about 9 s of frames. Unticked, the file was never requested. A scan of the source and the built chunks found no remote model host. Timing of the detector alone on 640 x 360 synthetic frames: GPU delegate first call about 2.4 s, then about 34 ms median (41 ms at the 95th percentile); CPU delegate first call 87 ms, then about 49 ms median (56 ms at the 95th percentile). Software rendering, one machine. Because of the 2.4 s first call on the GPU delegate, the loader was then changed to use the CPU delegate only (a unit test pins it). NOT RUN: any real phone, real camera or real hardware, so whether it sees a phone, and its cost in the app, are unknown. |
+
+
+## 16. Interview monitoring (out of frame, possible phone use)
+
+Added after the first verification run. **Nothing in this section has been run on a real person or a real camera.** A headless run with a synthetic camera covered only the items listed in the section 15 row for section 16. Unit tests cover the timers, the cooldown, the combination and repeat rules, the wording and the report page, but the thresholds are starting values chosen on synthetic data. Everything below needs a person, a webcam, and for the last blocks a phone and a screen reader.
+
+Use Chrome or Edge, **Local webcam** (Demo Mode does not run these checks). Tick a box only when you have done the step yourself. If something differs, write one line in section 15.
+
+Setup and consent:
+
+- [ ] Setup shows "3. INTERVIEW CHECKS" before "4. CONSENT". With the checks on, the notice names what is checked (face in the camera view, where you look and how your head is turned, and a phone-shaped object only if ticked), says it all runs in this browser with no video or audio uploaded, says what is saved, says the checks can be wrong, and points to `docs/FALSE_POSITIVES.md`.
+- [ ] Notes mode, the object check, snapshots and the candidate ID start off or empty. Start stays disabled until the consent box is ticked.
+- [ ] With the Network tab open for a whole session with the checks on and the object check off, there are no requests to other sites.
+- [ ] In Demo Mode the section says the checks are not used, and no checks panel appears.
+
+Out of frame:
+
+- [ ] Cover the camera (a hand or a lens cap) for 20 seconds after calibration. The "VIDEO TOO DARK" notice from section 14 appears, the panel says the checks are on hold because the picture is too dark or too blurry, **no** "We can't see you" banner appears, and a CAMERA ISSUE "VIDEO UNUSABLE" incident is listed. The warnings counter does not change.
+- [ ] Step out of frame for 2 seconds and come back. Nothing appears.
+- [ ] Step out of frame for 4 seconds. The banner "We can't see you. Please return to the camera view." appears at the top, the counter shows 1/5, and one beep plays. Click through it: it does not block anything.
+- [ ] Come back. The banner goes away by itself. An OUT OF FRAME incident with the right length is listed, with the hedged reason.
+- [ ] Leave again within 10 seconds of the first alert. The second alert comes only once 10 seconds have passed since the first, and the counter shows 2/5.
+- [ ] Leave six separate times. The counter stops at 5/5, says the limit has been reached, and **the interview carries on**. Nothing ends, locks or fails.
+- [ ] Move so that only half your face is in the picture, or your face sits against an edge, for 4 seconds. It counts as out of frame.
+- [ ] Press the beep switch to "Beep off". The next alert shows the banner and plays no sound.
+- [ ] Switch to another tab for 20 seconds, then come back. No alert, no incident. Step out of frame while the other tab is showing: still no alert.
+- [ ] Press Pause, step out of frame for 10 seconds, press Resume. No alert.
+- [ ] Block the camera in the browser, press Start, and read the message. Later start a session. A CAMERA ACCESS DENIED incident is listed at T+00:00, and the counter did not change.
+- [ ] Unplug a USB camera during a session (or close a laptop privacy shutter). The existing "SIGNAL LOST" message appears and a CAMERA DISCONNECTED (or CAMERA PAUSED) incident is listed.
+- [ ] Make the tracking model fail to load (for example, in a preview build, rename `public/models/face_landmarker.task` in `dist`), press Start, and read the message. Put the file back, start a session, and check a TRACKING MODEL NOT LOADED incident is listed. If you never start a session, nothing is recorded (it is only kept in memory until a session begins).
+
+Possible phone use. Write down in section 15 what happened each time, including when it did **not** alert:
+
+- [ ] Calibrate looking at the screen. Then talk and look around naturally for 2 minutes. No phone-use incident. The status stays "WATCHING".
+- [ ] **Think while looking up** (to the ceiling or up and away) for 5 to 10 seconds, five times. **No incident**, and the status never reaches "A PATTERN IS BUILDING".
+- [ ] Put a phone flat below the camera (on the keyboard or desk). Look at it for about 10 seconds, look back at the screen for 3 seconds, and do it again. The status goes to "A PATTERN IS BUILDING", then a POSSIBLE PHONE USE incident appears after the second episode, once. Its reason says "pattern consistent with reading from a screen" near "a spot below the camera" and ends with "For human review". The signals list shows `gaze` and `head-pose`. Write down how many seconds each part took.
+- [ ] Put the phone beside the laptop, on your right, and repeat. Then on your left. The reason says "beside the laptop". Write down whether it fired, and how much your head turned.
+- [ ] Look down at the keyboard while typing for 30 seconds. Write down whether it flagged. It should not, but typing posture is one of the known false-positive causes.
+- [ ] Look at a second monitor, or at a paper note, in the same repeated way. It can flag. That is why notes mode exists (next step).
+- [ ] Tick "This interview allows notes" and repeat the below-camera test. **No** phone-use incident, and the panel says the phone-use check is off. The out-of-frame check still works.
+- [ ] If the below-camera test never produces a head-pose signal even though your gaze is clearly down, the head pitch sign may be flipped on your camera. Write it in section 15. Do not change the setting without telling the developer.
+- [ ] Mark an incident "Reviewed, no concern". The button shows as pressed, the incident says "Reviewed by the interviewer: no concern.", and the report page says the same. Undo works.
+- [ ] Turn "Save a small snapshot" on. Each OUT OF FRAME and POSSIBLE PHONE USE incident has a small picture in the report (and none with it off). In DevTools, Application, IndexedDB, `fovea-session` (version 3), `incidents`, the pictures are small (longest side 160 px). After more than 10 incidents only the newest 10 keep a picture, and the older ones keep their text.
+- [ ] **Object check, the model loads only from this site.** Tick "Also look for a phone-shaped object" and start a session. In the Network tab there is one request for `/models/efficientdet_lite0.tflite` from this site (about 4.4 MB) and no request to any other site. With the option unticked that file is never requested. No PHONE-OBJECT CHECK UNAVAILABLE incident appears.
+- [ ] **Phone in frame, looking at the screen.** With the object check on, hold a phone upright in the picture, 40 to 60 cm from the camera, for 15 seconds while you look at the screen. **No incident** (the object alone never fires), and the phone-use status stays "WATCHING".
+- [ ] **Phone in frame, below the camera.** Put the phone on the keyboard or desk so it is visible at the bottom of the picture. Repeat the below-camera test from above (look at it about 10 seconds, look up for 3, repeat). The POSSIBLE PHONE USE incident that appears lists `phone-shaped-object` among its signals. Write down its strength and whether the incident came sooner or at all, compared with the same test with the phone out of frame.
+- [ ] **Phone out of frame, or low.** Put the phone flat on the desk below the picture, then hold it low and partly out of the picture. The object signal is expected to be 0 or low: small phones are often missed. Write down what you see. A phone clearly in the picture with an object strength of 0 is worth a line in section 15.
+- [ ] **Cost and freeze on first run.** The detector uses the CPU delegate only, because the GPU delegate paused the page for about 2.4 s on its first call in a headless run. Compare the frame rate in the telemetry panel with the object check on and off, for a minute each. Watch the start of the calibration: if the picture freezes for a second or more when the check first runs, write down how long. In the headless run the CPU delegate's first call took about 90 ms and each detection about 50 ms, so no freeze is expected.
+- [ ] **Model missing.** In a preview build, rename `dist/models/efficientdet_lite0.tflite`, tick the object check and start a session. A PHONE-OBJECT CHECK UNAVAILABLE incident is listed once, and everything else keeps working.
+
+Report, reload and wipe:
+
+- [ ] End the session. The PDF has an "INCIDENTS FOR HUMAN REVIEW" page after the event pages, with the settings lines, each incident with time, length, signals, reason and review state, and a pointer to `docs/FALSE_POSITIVES.md`. The Session ID on that page is the report's case ID. No page or panel says or implies the candidate cheated.
+- [ ] Reload the page. The incidents are listed again in the panel, and a rebuilt report includes them.
+- [ ] Press Wipe session data. In DevTools the `incidents` store is empty, and the panel is gone.
+
+Screen reader and keyboard (NVDA with Chrome, or Narrator with Edge):
+
+- [ ] The out-of-frame sentence is read once when the banner appears, and "Camera view restored." once when it goes away. It is not read every second.
+- [ ] A POSSIBLE PHONE USE flag is announced once as "Possible phone use flagged for human review." and never as a finding. A camera problem is announced once with what to do.
+- [ ] The panel's status text is not read out as it changes. Moving to it with the reading keys reads the current status, the counter and the incident list.
+- [ ] The incident list can be reached with Tab, and each "Reviewed, no concern" and the beep button can be used with Enter or Space. The timeline picture has a text alternative.
+- [ ] The Setup checkboxes and the candidate ID box can be reached and used from the keyboard, and the consent notice is read in order.

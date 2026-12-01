@@ -96,6 +96,35 @@ describe('user-facing source files', () => {
     }
   });
 
+  it('contain no accusatory or conclusive vocabulary, apart from the "not proof" disclaimers', () => {
+    // The disclaimers name these words on purpose ("not proof of deception or cheating"), so they are removed first.
+    const accusatory: Array<[RegExp, string]> = [
+      [/\b(liars?|lied|lying|guilty|fraud\w*|dishonest\w*|caught|incriminat\w*)\b/i, 'accusation'],
+      [/\blie\b/i, 'lie'],
+      [/\bcheat\w*/i, 'cheat'],
+      [/decepti\w*/i, 'deception'],
+      [/\bproof\b/i, 'proof'],
+      [/\bdossier\b/i, 'dossier'],
+    ];
+    for (const [file, src] of Object.entries(files)) {
+      const body = src.replace(/not[ -]proof( of deception or cheating)?/gi, '');
+      for (const [re, name] of accusatory) expect(body.match(re), `${file}: ${name}`).toBeNull();
+    }
+  });
+
+  it('the guard itself works: it would catch an accusation, and it lets the disclaimers through', () => {
+    const strip = (s: string) => s.replace(/not[ -]proof( of deception or cheating)?/gi, '');
+    expect(strip('They are not proof of deception or cheating.')).not.toMatch(/proof|cheat|decepti/i);
+    expect(strip('INDICATORS, NOT PROOF')).not.toMatch(/proof/i);
+    expect(strip('The subject lied and is guilty of cheating.')).toMatch(/\blied\b/);
+    expect(strip('This is proof.')).toMatch(/\bproof\b/);
+  });
+
+  it('hedges the speech checkbox: "may send", never "sends"', () => {
+    const setup = files['../ui/SetupScreen.tsx'];
+    expect(setup).toContain('Enable speech analysis (may send mic audio to your browser');
+    expect(setup).not.toMatch(/\bsends (mic|microphone)\b/i);
+  });
   it('shows the middle band as Elevated on the gauge and in the spoken band change', () => {
     expect(files['../ui/Gauge.tsx']).toContain("SUSPICIOUS: 'ELEVATED'");
     expect(files['../App.tsx']).toContain("SUSPICIOUS: 'Elevated'");

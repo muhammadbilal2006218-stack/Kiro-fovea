@@ -13,7 +13,7 @@ interface EvidenceEvent { id: string; type: 'AI_DETECTED'|'FALSE'; tMs: number; 
 interface TimelinePoint { tMs: number; confidence: number; }
 ```
 
-- `explain.ts` (pure): maps contributing signals to plain-English sentences, shared with the report.
+- `explain.ts` (pure): maps contributing signals to plain-English sentences, shared with the report. `explainReasons` tags each line with its signal and strength, `explain` returns the texts in the same order, and `primaryReason` returns the line behind the strongest signal (ties go to the earlier line, the manual-scenario note is never chosen) for the short caption. The line-reading sentence names no direction and uses "at least once" for one cycle and "at least N times" for more, with N recovered from the rhythm value and the detector's full-score cycle count.
 
 ## Eye evidence modules
 

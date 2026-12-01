@@ -12,3 +12,6 @@
 - [x] 10. Preload the report builder when a session begins (`src/report/loadReport.ts`, called from `App.tsx`), retry on `online`, load it before ending anything, and show "REPORT BUILDER NOT LOADED" with "Try again" if it still fails (req 14).
 - [ ] 11. Offline check (req 1, 14). Implemented, not tried in a browser. Still to do: the three parts of docs/VERIFICATION.md section 5 (preload timing, warm offline, cold offline with Try again).
 - [ ] 12. Open a real generated PDF in a browser and read every page. The builder is tested in Node only (text assertions), so layout, overflow and image placement are not checked.
+- [x] 13. Integrity page, image hash captions and the page-count tests (req 15-18)
+- [x] 14. Preview: PDF SHA-256 with copy, sidecar download, Re-check button (req 19-20)
+- [ ] 15. Open a generated PDF and read the integrity page; compare the preview hash with `certutil -hashfile file.pdf SHA256` (docs/VERIFICATION.md, section 13).

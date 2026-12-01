@@ -22,8 +22,20 @@ import { buildScenario } from './demo/scenario';
 import { DEMO_H, DEMO_W } from './demo/synthFace';
 import type { Contradiction } from './detectors/claims';
 import { annotateFrame } from './evidence/annotate';
+import { alertText } from './evidence/auditLog';
 import { blobToDataUrl } from './evidence/blobs';
+import { MAX_STORED_IMAGES } from './evidence/cap';
 import { explain } from './evidence/explain';
+import {
+  buildIntegrity,
+  buildSidecar,
+  getDigest,
+  sha256Hex,
+  sidecarFilename,
+  sidecarText,
+  verifyRecord,
+  type IntegrityBundle,
+} from './evidence/integrity';
 import { SessionStore } from './evidence/store';
 import type { EvidenceEvent } from './evidence/types';
 import { getConfig } from './fusion/configStore';
@@ -52,6 +64,7 @@ import { Stamp } from './ui/Stamp';
 import { TelemetryPanel } from './ui/TelemetryPanel';
 import { TranscriptPanel } from './ui/TranscriptPanel';
 import { WhyPanel } from './ui/WhyPanel';
+import { version as APP_VERSION } from '../package.json';
 
 type Phase = 'idle' | 'loading' | 'running';
 type SessionState = 'none' | 'active' | 'ended';
@@ -112,7 +125,18 @@ export default function App() {
   const [recovered, setRecovered] = useState(false);
   const [eventCount, setEventCount] = useState(0);
   const [building, setBuilding] = useState(false);
-  const [report, setReport] = useState<{ blob: Blob; filename: string; caseId: string } | null>(null);
+  const [report, setReport] = useState<{
+    blob: Blob;
+    filename: string;
+    caseId: string;
+    /** The session record, hash chain and image hashes made when the report was built. */
+    integrity: IntegrityBundle;
+    /** SHA-256 of the finished PDF. A PDF cannot contain its own hash, so it is shown on screen. */
+    pdfSha256: string | null;
+    /** The audit file (JSON) offered next to the download. */
+    sidecar: string;
+    sidecarName: string;
+  } | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [confirmWipe, setConfirmWipe] = useState(false);
   const [reportError, setReportError] = useState<{ title: string; message: string } | null>(null);
@@ -148,6 +172,11 @@ export default function App() {
   const wipeBtnRef = useRef<HTMLButtonElement>(null);
   const firstScreenRef = useRef(true);
   const prevBandRef = useRef<string | null>(null);
+  /** The latest calibration's numbers, for the integrity record. Reset when a session starts or is wiped. */
+  const baselineRef = useRef<{ blinkRatePerMin: number | null; eyeContactRatio: number | null }>({
+    blinkRatePerMin: null,
+    eyeContactRatio: null,
+  });
 
   // Recover data left from before a reload.
   useEffect(() => {
@@ -200,6 +229,8 @@ export default function App() {
     if (screen === 'calibration' && track?.baseline) {
       setScreen('dashboard');
       setAnnouncement('Calibration complete. Live dashboard.');
+      baselineRef.current = { blinkRatePerMin: track.baseline.blinkRatePerMin, eyeContactRatio: track.baseline.eyeContactRatio };
+      storeRef.current.logAudit('calibration_finished', 'Calibration finished. The baseline was measured.');
     }
   }, [screen, track?.baseline]);
 
@@ -319,6 +350,7 @@ export default function App() {
   const captureEvidence = useCallback(
     async (a: AlertEvent, out: TrackOutput, frameSource: HTMLVideoElement | HTMLCanvasElement, origin: number) => {
       const tMs = a.tMs - origin;
+      storeRef.current.logAudit('alert', alertText(a.type, a.confidence, tMs));
       const label = a.type === 'AI_DETECTED' ? 'AI DETECTED' : 'FALSE';
       // annotateFrame reads the frame synchronously, so the photo matches the alert.
       const annotating = annotateFrame(frameSource, out.landmarks, out.sample, {
@@ -413,9 +445,12 @@ export default function App() {
             durationMs: 0,
             degraded: [],
           });
+          baselineRef.current = { blinkRatePerMin: null, eyeContactRatio: null };
+          store.logAudit('session_started', `Session started (${SOURCE_LABEL[source]}, speech analysis ${speechEnabledRef.current ? 'on' : 'off'}).`);
           setSession('active');
         } else if (store.meta && !store.meta.source.includes(SOURCE_LABEL[source])) {
           await store.setMeta({ ...store.meta, source: `${store.meta.source}, ${SOURCE_LABEL[source]}` });
+          store.logAudit('source_switched', `Source switched to ${SOURCE_LABEL[source]}.`);
         }
         if (runId !== runIdRef.current) return;
 
@@ -484,6 +519,7 @@ export default function App() {
     stopLoopRef.current = null;
     stopSpeech(); // do not keep sending microphone audio to the speech service while paused
     setPaused(true);
+    storeRef.current.logAudit('paused', 'Analysis paused. The camera stays on.');
     setAnnouncement('Analysis paused. The camera stays on.');
   }, [phase, paused, demoOn, stopSpeech]);
 
@@ -498,6 +534,7 @@ export default function App() {
     startSpeech();
     stopLoopRef.current = startFrameLoop(opts);
     setPaused(false);
+    storeRef.current.logAudit('resumed', 'Analysis resumed.');
     setAnnouncement('Analysis resumed.');
   }, [paused, startSpeech]);
 
@@ -519,6 +556,8 @@ export default function App() {
       durationMs: 0,
       degraded: ['Simulated data: no camera or microphone was used'],
     });
+    baselineRef.current = { blinkRatePerMin: null, eyeContactRatio: null };
+    store.logAudit('session_started', 'Session started (simulated demo, speech analysis off).');
     setSession('active');
     setAlerts([]);
     setLines([]);
@@ -638,30 +677,74 @@ export default function App() {
       const { buildReport, newCaseId } = reportModule;
       const caseId = report?.caseId ?? newCaseId();
       const cfg = getConfig();
+      // The integrity record: image hashes, the hash chain and the session record. Where Web Crypto is missing it is
+      // the same record with no hashes, and the report still builds.
+      store.logAudit('report_generated', `Report generated for case ${caseId}.`);
+      const digest = getDigest();
+      const generatedAt = Date.now();
+      const sourceName = meta?.source ?? 'Unknown';
+      const degraded = meta?.degraded ?? [];
+      const simulated = sourceName === DEMO_SOURCE;
+      const speechAnalysis =
+        simulated || degraded.some((d) => d.startsWith('Speech analysis off'))
+          ? 'off'
+          : recovered
+            ? 'unknown' // the choice is not stored, so after a reload it cannot be known
+            : speechEnabledRef.current
+              ? 'on'
+              : 'off';
+      const integrity = await buildIntegrity(
+        {
+          caseId,
+          events,
+          audit: store.audit,
+          startedAt: meta?.startedAt ?? generatedAt,
+          endedAt: generatedAt,
+          generatedAt,
+          durationMs,
+          source: sourceName,
+          simulated,
+          speechAnalysis,
+          baselineBlinkRatePerMin: baselineRef.current.blinkRatePerMin,
+          baselineEyeContactRatio: baselineRef.current.eyeContactRatio,
+          appVersion: APP_VERSION,
+          config: cfg,
+          degraded,
+          imageCap: MAX_STORED_IMAGES,
+        },
+        digest,
+      );
       const built = buildReport(
         {
           caseId,
           startedAt: meta?.startedAt ?? Date.now(),
           durationMs,
-          source: meta?.source ?? 'Unknown',
+          source: sourceName,
           events,
           timeline: store.timeline,
-          degraded: meta?.degraded ?? [],
+          degraded,
           cfg: {
             alertThreshold: cfg.alert.threshold,
             cooldownMs: cfg.alert.cooldownMs,
             alpha: cfg.smoothingAlpha,
             aiSustainMs: cfg.aiDetected.sustainMs,
           },
+          integrity,
         },
         { timelinePng, images },
       );
-      setReport({ blob: built.blob, filename: `fovea-${caseId}.pdf`, caseId });
+      const filename = `fovea-${caseId}.pdf`;
+      // A PDF cannot contain its own hash, so it is worked out from the finished file and shown on screen.
+      const pdfSha256 = await sha256Hex(new Uint8Array(await built.blob.arrayBuffer()), digest);
+      const sidecar = sidecarText(buildSidecar(integrity, { filename, sha256: pdfSha256 }, generatedAt));
+      setReport({ blob: built.blob, filename, caseId, integrity, pdfSha256, sidecar, sidecarName: sidecarFilename(caseId) });
+      store.logAudit('report_previewed', 'Report preview opened.');
       setPreviewOpen(true);
       originRef.current = null;
       setSession('ended');
       setScreen('dashboard');
     } catch {
+      storeRef.current.logAudit('report_failed', 'The report could not be built.');
       setReportError({
         title: 'REPORT FAILED',
         message:
@@ -670,7 +753,7 @@ export default function App() {
     } finally {
       setBuilding(false);
     }
-  }, [stop, stopDemoLoop, report]);
+  }, [stop, stopDemoLoop, report, recovered]);
   endSessionRef.current = endSession;
 
   /** Discard the session. A full wipe also resets consent and the speech choice, then returns to setup. */
@@ -679,6 +762,7 @@ export default function App() {
       stopDemoLoop();
       stop();
       await storeRef.current.wipe();
+      baselineRef.current = { blinkRatePerMin: null, eyeContactRatio: null };
       originRef.current = null;
       engineRef.current.reset();
       trackerRef.current.reset();
@@ -706,6 +790,18 @@ export default function App() {
     [stop, stopDemoLoop],
   );
   const wipe = useCallback(() => resetSession(true), [resetSession]);
+
+  const openPreview = useCallback(() => {
+    storeRef.current.logAudit('report_previewed', 'Report preview opened.');
+    setPreviewOpen(true);
+  }, []);
+  // A stable callback, so the preview does not move focus back to its Close button every time this component renders.
+  const closePreview = useCallback(() => setPreviewOpen(false), []);
+  /** Recompute the hash chain from what is stored in IndexedDB now, and compare it with the record. */
+  const recheckEvidence = useCallback(async () => {
+    if (!report) return { status: 'unavailable' as const, message: 'There is no report to check.' };
+    return verifyRecord(report.integrity, await storeRef.current.readPersisted(), getDigest());
+  }, [report]);
 
   const cancelCalibration = useCallback(() => {
     if (firstRunRef.current) {
@@ -941,7 +1037,7 @@ export default function App() {
 
             <span className="mx-1 hidden h-6 border-l border-phosphor-dim sm:inline-block" aria-hidden="true" />
 
-            <button className="btn" disabled={!report} onClick={() => setPreviewOpen(true)}>
+            <button className="btn" disabled={!report} onClick={openPreview}>
               Preview report
             </button>
             {!confirmWipe ? (
@@ -1241,7 +1337,21 @@ export default function App() {
       </div>
 
       {previewOpen && report && (
-        <ReportPreview blob={report.blob} filename={report.filename} onClose={() => setPreviewOpen(false)} />
+        <ReportPreview
+          blob={report.blob}
+          filename={report.filename}
+          onClose={closePreview}
+          integrity={{
+            pdfSha256: report.pdfSha256,
+            sessionRecordHash: report.integrity.sessionRecordHash,
+            hashAvailable: report.integrity.hashAvailable,
+            sidecarJson: report.sidecar,
+            sidecarFilename: report.sidecarName,
+          }}
+          onDownload={() => storeRef.current.logAudit('report_downloaded', 'Report PDF downloaded.')}
+          onAuditFileDownload={() => storeRef.current.logAudit('audit_file_downloaded', 'Audit file downloaded.')}
+          onRecheck={recheckEvidence}
+        />
       )}
 
       {/* Polite announcements for screen readers: band changes, pause and resume, calibration complete. */}

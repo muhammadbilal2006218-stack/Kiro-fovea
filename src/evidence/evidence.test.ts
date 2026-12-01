@@ -4,6 +4,7 @@ import { emptyContributions } from '../fusion/fuse';
 import { buildReport, DISCLAIMER, type ReportData } from '../report/buildReport';
 import { imagesToDrop } from './cap';
 import { explain } from './explain';
+import { unhashedIntegrity } from './integrity';
 import type { EvidenceEvent } from './types';
 
 describe('image cap', () => {
@@ -80,6 +81,26 @@ function sampleEvent(id: string, type: 'AI_DETECTED' | 'FALSE', tMs: number, con
 
 describe('PDF report', () => {
   const events = [sampleEvent('ev-1', 'AI_DETECTED', 42000, 78.4), sampleEvent('ev-2', 'FALSE', 71000, 81.9)];
+  // The integrity page is covered in src/report/integrityReport.test.ts. Here the record has no hashes.
+  const integrityFor = (evs: EvidenceEvent[]) =>
+    unhashedIntegrity({
+      caseId: 'FOV-20250101-ABC123',
+      events: evs,
+      audit: [],
+      startedAt: Date.UTC(2025, 0, 1, 12, 0, 0),
+      endedAt: Date.UTC(2025, 0, 1, 12, 1, 30),
+      generatedAt: Date.UTC(2025, 0, 1, 12, 1, 31),
+      durationMs: 90000,
+      source: 'Local webcam',
+      simulated: false,
+      speechAnalysis: 'off',
+      baselineBlinkRatePerMin: null,
+      baselineEyeContactRatio: null,
+      appVersion: '0.0.0-test',
+      config: {},
+      degraded: ['No transcript (visual signals only)'],
+      imageCap: 50,
+    });
   const data: ReportData = {
     caseId: 'FOV-20250101-ABC123',
     startedAt: Date.UTC(2025, 0, 1, 12, 0, 0),
@@ -89,15 +110,16 @@ describe('PDF report', () => {
     timeline: Array.from({ length: 91 }, (_, i) => ({ tMs: i * 1000, confidence: i > 40 && i < 50 ? 80 : 20 })),
     degraded: ['No transcript (visual signals only)'],
     cfg: { alertThreshold: 75, cooldownMs: 10000, alpha: 0.2, aiSustainMs: 4000 },
+    integrity: integrityFor(events),
   };
 
   async function text(blob: Blob): Promise<string> {
     return new TextDecoder('latin1').decode(await blob.arrayBuffer());
   }
 
-  it('is a PDF with cover, observation summary, timeline, one page per event, and methodology', async () => {
+  it('is a PDF with cover, observation summary, timeline, one page per event, methodology and the integrity record', async () => {
     const { blob, pages } = buildReport(data, { timelinePng: PIXEL, images: { 'ev-1': PIXEL, 'ev-2': PIXEL } });
-    expect(pages).toBe(3 + events.length + 1);
+    expect(pages).toBe(3 + events.length + 2);
     const raw = await text(blob);
     expect(raw.startsWith('%PDF')).toBe(true);
     expect(raw).toContain('FOV-20250101-ABC123');
@@ -107,6 +129,7 @@ describe('PDF report', () => {
     expect(raw).toContain('SESSION TIMELINE');
     expect(raw).toContain('METHODOLOGY');
     expect(raw).toContain('LIMITATIONS');
+    expect(raw).toContain('SESSION INTEGRITY RECORD');
   });
 
   it('prints exact confidence, time, and plain-English reasons for each event', async () => {
@@ -146,8 +169,8 @@ describe('PDF report', () => {
   });
 
   it('still builds a complete report with no events', async () => {
-    const { blob, pages } = buildReport({ ...data, events: [], degraded: [] }, { timelinePng: PIXEL, images: {} });
-    expect(pages).toBe(4);
+    const { blob, pages } = buildReport({ ...data, events: [], degraded: [], integrity: integrityFor([]) }, { timelinePng: PIXEL, images: {} });
+    expect(pages).toBe(5);
     expect(await text(blob)).toContain('No events were flagged in this session.');
   });
 });

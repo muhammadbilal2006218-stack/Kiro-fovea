@@ -31,3 +31,10 @@ A session with no events still has pages 1 to 3 and the last page (four pages in
 - No service worker is used. The chunk is held in memory once loaded. A page reload while offline would need the browser cache or the network again.
 - Object URLs are revoked when the preview closes.
 - Event photos are annotated at capture time and stored as JPEG Blobs. The app converts them to data URLs before it calls the report builder.
+## Integrity page (added)
+- The page order is now: cover, summary, timeline, one page per event, methodology, integrity record. A session with no events has five pages. The integrity page can run onto a second page when the fusion config list is long ("CONTINUED"), so page-count tests allow two or three extra pages after the events.
+- On the integrity page the record hash, the "check later" note and the hedge come first. The chain links follow, and the fusion config list (path=value) comes last.
+- `ReportData.integrity` carries the bundle built before the PDF. `buildReport.ts` never hashes anything itself, so it stays synchronous and testable.
+- The PDF hash is computed in `App.tsx` after `buildReport` returns, from the blob bytes. The preview shows it, plus the session record hash, a copy button, a "Re-check stored evidence" button and a "Download audit file" link.
+- If hashing is not available, the page and the preview say "hash unavailable in this browser".
+- This is a tamper-evident record on this device. It is not a signature.

@@ -243,6 +243,19 @@ This is not a Kiro hook, but the README relies on it. It ran and passed on the l
 - [ ] Add `fetch('/x')` to a file in `src/`, stage it and try to commit. The commit is blocked with "NETWORK CALL DETECTED". Unstage and revert the change afterwards. Do not push.
 - [ ] Add a raw color such as `'#fff'` to a file in `src/ui`, stage it and try to commit. The commit is blocked with "RAW HEX COLOR FOUND". Revert it.
 
+## 13. Evidence integrity and session audit
+
+Nothing here has been tried in a browser. The record is tamper-evident on this device only. It is not a signature.
+
+- [ ] Run Demo Mode to the end and press End session. The report preview opens quickly and shows a 64-character PDF SHA-256, a session record hash and a "Copy hash" button.
+- [ ] Download the PDF, then run `certutil -hashfile file.pdf SHA256` and compare the result with the hash on screen. They are equal.
+- [ ] Read the last PDF page ("Session integrity record"). The layout is readable, the required hedge text is present, and the chain links show the first and last 8 characters.
+- [ ] Download the audit file. It is JSON with the record, the chain and the PDF hash.
+- [ ] Press "Re-check stored evidence". It says the stored data matches the record, and says it only compares this device's data with this device's record.
+- [ ] In DevTools, Application, IndexedDB, change a stored event (for example its confidence) and press "Re-check stored evidence". It says the stored data differs from the record at an event number.
+- [ ] Press "Wipe session data". The `audit` store in IndexedDB is empty, and the events are gone. The downloaded audit file is unchanged.
+- [ ] Switch the browser offline after the report code has loaded. End session, hashing and the audit file all still work.
+
 ## 12. Results log
 
 Write one line per failed or surprising step. Leave it empty if nothing went wrong.

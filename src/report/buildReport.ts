@@ -1,5 +1,16 @@
 import { jsPDF } from 'jspdf';
 import { formatClock } from '../evidence/annotate';
+import {
+  CHECK_LATER_TEXT,
+  describeConfig,
+  HASH_UNAVAILABLE_TEXT,
+  imageCaption,
+  INTEGRITY_HEDGE,
+  INTEGRITY_NOT_SIGNATURE,
+  linkEnds,
+  PDF_HASH_NOTE,
+  type IntegrityBundle,
+} from '../evidence/integrity';
 import type { EvidenceEvent, TimelinePoint } from '../evidence/types';
 import { WEIGHTED_IDS } from '../fusion/fuse';
 import { colors } from '../theme/tokens';
@@ -15,6 +26,8 @@ export interface ReportData {
   timeline: TimelinePoint[];
   degraded: string[];
   cfg: { alertThreshold: number; cooldownMs: number; alpha: number; aiSustainMs: number };
+  /** The session record, hash chain and image hashes, built before the report. See src/evidence/integrity.ts. */
+  integrity: IntegrityBundle;
 }
 
 export interface ReportAssets {
@@ -239,6 +252,8 @@ export function buildReport(data: ReportData, assets: ReportAssets): { blob: Blo
       });
     }
 
+    write(imageCaption(data.integrity, e.id), { size: 8, color: colors['phosphor-dim'], gap: 3 });
+
     write('WHY IT WAS FLAGGED', { size: 11, color: colors.phosphor, bold: true, gap: 2 });
     e.explanation.forEach((s) => write(`- ${s}`, { size: 9, gap: 1.5 }));
     y += 2;
@@ -291,6 +306,104 @@ export function buildReport(data: ReportData, assets: ReportAssets): { blob: Blo
     size: 9,
     color: colors['phosphor-dim'],
   });
+
+  // 6. Session integrity record. It lets a reviewer notice later edits to the stored events or images. It is not
+  // a signature and not proof of anything about the subject, and the page says so.
+  const ig = data.integrity;
+  const rec = ig.record;
+  paintPage('SESSION INTEGRITY RECORD');
+  write('SESSION INTEGRITY RECORD', { size: 18, color: colors.phosphor, bold: true, gap: 4 });
+  write(INTEGRITY_HEDGE, { size: 9, gap: 2 });
+  write(INTEGRITY_NOT_SIGNATURE, { size: 9, gap: 4 });
+  rule();
+
+  write('SESSION RECORD HASH', { size: 11, color: colors.phosphor, bold: true, gap: 2 });
+  write(ig.sessionRecordHash ?? HASH_UNAVAILABLE_TEXT, { size: 10, color: ig.sessionRecordHash ? colors.ink : colors.amber, gap: 1 });
+  write(
+    'SHA-256 of the last chain link followed by the session record below. With no events, the chain starts from the case ID.',
+    { size: 8, color: colors['phosphor-dim'], gap: 2 },
+  );
+  write(CHECK_LATER_TEXT, { size: 9, bold: true, gap: 1 });
+  write(PDF_HASH_NOTE, { size: 8, color: colors['phosphor-dim'], gap: 4 });
+
+  // A two-column row: the label on the left, the value (wrapped) on the right.
+  const kv = (label: string, value: string) => {
+    const size = 9;
+    const labelW = 52;
+    doc.setFont('courier', 'normal');
+    doc.setFontSize(size);
+    const lines = doc.splitTextToSize(value, CW - labelW) as string[];
+    const h = Math.max(lines.length, 1) * lh(size);
+    if (y + h > BOTTOM) paintPage('CONTINUED');
+    doc.setTextColor(colors['phosphor-dim']);
+    doc.text(label, M, y + lh(size) * 0.75);
+    doc.setTextColor(colors.ink);
+    doc.text(lines, M + labelW, y + lh(size) * 0.75);
+    y += h + 1.5;
+  };
+
+  write('SESSION RECORD', { size: 11, color: colors.phosphor, bold: true, gap: 2 });
+  kv('Session ID', rec.sessionId);
+  kv('Started (UTC)', rec.startedAt);
+  kv('Ended (UTC)', rec.endedAt);
+  kv('Duration', formatClock(rec.durationMs));
+  kv('Input source', rec.label ? `${rec.source} [${rec.label}]` : rec.source);
+  const calStatus =
+    rec.calibration.status === 'completed'
+      ? 'completed'
+      : rec.calibration.status === 'recalibrated'
+        ? `recalibrated ${rec.calibration.recalibrations} ${rec.calibration.recalibrations === 1 ? 'time' : 'times'}`
+        : 'not completed';
+  kv('Calibration', calStatus);
+  kv(
+    'Baseline',
+    `blink rate ${rec.calibration.baselineBlinkRatePerMin === null ? 'not recorded' : `${rec.calibration.baselineBlinkRatePerMin.toFixed(1)} per minute`}; eye-contact ratio ${rec.calibration.baselineEyeContactRatio === null ? 'not recorded' : rec.calibration.baselineEyeContactRatio.toFixed(2)}`,
+  );
+  kv('Events generated', `${rec.events.total} (${TYPE_LABEL.AI_DETECTED} ${rec.events.byType.AI_DETECTED}, ${TYPE_LABEL.FALSE} ${rec.events.byType.FALSE})`);
+  kv(
+    'Evidence captured',
+    `photos ${rec.evidence.photos}, eye close-ups ${rec.evidence.eyeCloseups}, strip frames ${rec.evidence.stripFrames}`,
+  );
+  kv(
+    'Evidence not kept',
+    `${rec.evidence.photosMissing} events with no photo; ${rec.evidence.droppedByCap} photos dropped by the ${rec.evidence.imageCap}-image cap (counted from the audit log)`,
+  );
+  kv('Report generated (UTC)', rec.reportGeneratedAt);
+  kv('Speech analysis', rec.configuration.speechAnalysis === 'unknown' ? 'unknown (the session was recovered after a reload)' : rec.configuration.speechAnalysis);
+  kv('App version', rec.configuration.appVersion);
+  kv('Degraded modes', rec.degraded.length ? rec.degraded.join('; ') : 'none recorded');
+  y += 3;
+
+  write('AUDIT LOG SUMMARY', { size: 11, color: colors.phosphor, bold: true, gap: 2 });
+  const kinds = Object.entries(rec.audit.byKind)
+    .map(([k, n]) => `${k.replace(/_/g, ' ')} ${n}`)
+    .join(', ');
+  kv('Entries', `${rec.audit.entries}${kinds ? ` (${kinds})` : ''}`);
+  const entryLine = (e: NonNullable<typeof rec.audit.first>) => `#${e.seq}  ${new Date(e.at).toISOString()}  ${e.text}`;
+  kv('First entry', rec.audit.first ? entryLine(rec.audit.first) : 'none');
+  kv('Last entry', rec.audit.last ? entryLine(rec.audit.last) : 'none');
+  kv('Audit log hash', rec.audit.hash ?? HASH_UNAVAILABLE_TEXT);
+  y += 3;
+
+  write('HASH CHAIN', { size: 11, color: colors.phosphor, bold: true, gap: 2 });
+  if (!ig.hashAvailable) {
+    write(`Chain: ${HASH_UNAVAILABLE_TEXT}. The record above is complete, but it has no hashes.`, { size: 9, color: colors.amber, gap: 3 });
+  } else if (ig.chain.length === 0) {
+    write('There are no events, so the chain has no links.', { size: 9, gap: 3 });
+  } else {
+    write(
+      'One link per event in time order, starting from the case ID. The first and last 8 characters of each link are shown. Changing one event or image changes its link and every link after it.',
+      { size: 8, color: colors['phosphor-dim'], gap: 2 },
+    );
+    for (const link of ig.chain) {
+      const ev = data.events.find((x) => x.id === link.eventId);
+      write(`${String(link.index).padStart(3)}  ${link.eventId.padEnd(8)} ${ev ? `T+${formatClock(ev.tMs)}` : ''}  ${linkEnds(link.hash)}`, { size: 9, gap: 1 });
+    }
+    y += 2;
+  }
+  // Last, because it is long. If the page runs over, only this list continues on the next page.
+  write('FUSION CONFIGURATION IN USE WHEN THE REPORT WAS MADE', { size: 9, color: colors.phosphor, bold: true, gap: 1 });
+  write(describeConfig(rec.configuration.fusion).join('  '), { size: 7 });
 
   // Footer on every page
   const pages = doc.getNumberOfPages();

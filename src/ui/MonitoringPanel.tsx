@@ -1,7 +1,7 @@
 import { incidentHeadline, INCIDENT_INTRO, reviewedText } from '../monitoring/format';
 import { signalWords, warningsText } from '../monitoring/incidents';
 import type { Incident, MonitorState } from '../monitoring/types';
-import { colors } from '../theme/tokens';
+import { uiColors as colors } from '../theme/tokens';
 
 interface Props {
   state: MonitorState;
@@ -12,6 +12,8 @@ interface Props {
   onBeepChange: (on: boolean) => void;
   /** True means "reviewed, no concern". False clears the mark. */
   onReview: (id: string, noConcern: boolean) => void;
+  /** When given, each incident gets an Inspect button that passes the incident. */
+  onSelect?: (incident: Incident) => void;
   notesMode: boolean;
   objectCheck: boolean;
 }
@@ -58,7 +60,7 @@ function Timeline({ incidents, spanMs }: { incidents: Incident[]; spanMs: number
 }
 
 /** The interviewer's view: live status, the warnings counter, a timeline and the incident list. */
-export function MonitoringPanel({ state, incidents, elapsedMs, beepOn, onBeepChange, onReview, notesMode, objectCheck }: Props) {
+export function MonitoringPanel({ state, incidents, elapsedMs, beepOn, onBeepChange, onReview, onSelect, notesMode, objectCheck }: Props) {
   const spanMs = Math.max(60000, elapsedMs, ...incidents.map((i) => i.endMs ?? i.startMs));
   const face =
     state.status === 'suspended' && state.suspendedBy ? `${FACE_TEXT.suspended}: ${HOLD_TEXT[state.suspendedBy]}` : FACE_TEXT[state.status];
@@ -107,6 +109,11 @@ export function MonitoringPanel({ state, incidents, elapsedMs, beepOn, onBeepCha
               <p className="text-ink/80">{i.reason}</p>
               {i.signals.length > 0 && <p className="text-xs text-ink/80">Signals: {signalWords(i.signals)}</p>}
               <p className="text-xs text-ink/80">{reviewedText(i)}</p>
+              {onSelect && (
+                <button type="button" className="btn mt-1 mr-2" onClick={() => onSelect(i)}>
+                  Inspect<span className="sr-only"> incident</span>
+                </button>
+              )}
               <button className="btn mt-1" aria-pressed={i.reviewed === 'no_concern'} onClick={() => onReview(i.id, i.reviewed !== 'no_concern')}>
                 {i.reviewed === 'no_concern' ? 'Reviewed, no concern (undo)' : 'Reviewed, no concern'}
               </button>

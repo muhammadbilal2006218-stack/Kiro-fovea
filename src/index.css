@@ -2,6 +2,56 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  color-scheme: dark;
+  --color-background: 5 8 6;
+  --color-surface: 10 18 11;
+  --color-surface-secondary: 15 28 17;
+  --color-text-primary: 200 247 192;
+  --color-text-secondary: 157 193 151;
+  --color-phosphor-dim: 31 143 11;
+  --color-border: 31 143 11;
+  --color-accent: 57 255 20;
+  --color-warning: 255 179 0;
+  --color-danger: 255 23 68;
+  --color-success: 57 255 20;
+  --color-signal: 0 176 255;
+  --color-scrim: 5 8 6;
+  --color-media-matte: 5 8 6;
+  --color-overlay-ink: 230 245 226;
+  --color-overlay-warning: 255 190 30;
+  --color-overlay-danger: 255 80 105;
+  --glow-accent: rgb(57 255 20 / 0.5);
+  --glow-danger: rgb(255 23 68 / 0.6);
+  --crt-line: rgb(0 0 0 / 0.2);
+  --crt-vignette: rgb(0 0 0 / 0.5);
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --color-background: 247 249 247;
+  --color-surface: 255 255 255;
+  --color-surface-secondary: 237 242 238;
+  --color-text-primary: 25 35 29;
+  --color-text-secondary: 72 87 77;
+  --color-phosphor-dim: 72 87 77;
+  --color-border: 154 167 158;
+  --color-accent: 0 112 47;
+  --color-warning: 143 88 0;
+  --color-danger: 177 24 50;
+  --color-success: 0 112 47;
+  --color-signal: 0 91 145;
+  --color-scrim: 15 24 18;
+  --color-media-matte: 15 24 18;
+  --color-overlay-ink: 230 245 226;
+  --color-overlay-warning: 255 190 30;
+  --color-overlay-danger: 255 80 105;
+  --glow-accent: rgb(0 112 47 / 0.2);
+  --glow-danger: rgb(177 24 50 / 0.25);
+  --crt-line: rgb(20 35 25 / 0.05);
+  --crt-vignette: rgb(20 35 25 / 0.12);
+}
+
 @layer base {
   html,
   body,
@@ -18,7 +68,8 @@
 
 @layer components {
   .panel {
-    @apply border border-phosphor-dim bg-panel;
+    @apply border bg-panel;
+    border-color: rgb(var(--color-border));
   }
   .btn {
     @apply border border-phosphor px-3 py-1.5 text-sm uppercase tracking-wider text-phosphor
@@ -31,28 +82,24 @@
     @apply border-crimson text-crimson hover:bg-crimson hover:text-void;
   }
   .glow {
-    text-shadow: 0 0 6px rgb(57 255 20 / 0.5);
+    text-shadow: 0 0 6px var(--glow-accent);
   }
 
-  /* CRT effects: decorative, never intercept the pointer. */
   .crt-scanlines {
     background: repeating-linear-gradient(
       to bottom,
-      rgb(0 0 0 / 0) 0,
-      rgb(0 0 0 / 0) 2px,
-      rgb(0 0 0 / 0.2) 3px,
-      rgb(0 0 0 / 0) 4px
+      transparent 0,
+      transparent 2px,
+      var(--crt-line) 3px,
+      transparent 4px
     );
   }
   .crt-vignette {
-    /* Starts late and stays light, so text near the edges keeps its contrast. */
-    background: radial-gradient(ellipse at center, rgb(0 0 0 / 0) 70%, rgb(0 0 0 / 0.5) 100%);
+    background: radial-gradient(ellipse at center, transparent 70%, var(--crt-vignette) 100%);
   }
   .crt-flicker {
     animation: crt-flicker 7s infinite;
   }
-
-  /* Alert stamp: 600 ms glitch with RGB split. */
   .stamp {
     animation:
       stamp-in 600ms cubic-bezier(0.2, 0.9, 0.3, 1) both,
@@ -62,81 +109,51 @@
 
 @keyframes crt-flicker {
   0%,
-  100% {
-    opacity: 1;
-  }
-  47% {
-    opacity: 0.96;
-  }
-  50% {
-    opacity: 0.88;
-  }
-  53% {
-    opacity: 0.97;
-  }
+  100% { opacity: 1; }
+  47% { opacity: 0.96; }
+  50% { opacity: 0.88; }
+  53% { opacity: 0.97; }
 }
 
 @keyframes stamp-in {
-  0% {
-    transform: scale(1.7) rotate(-9deg);
-    opacity: 0;
-  }
-  18% {
-    opacity: 1;
-  }
-  100% {
-    transform: scale(1) rotate(-6deg);
-    opacity: 1;
-  }
+  0% { transform: scale(1.7) rotate(-9deg); opacity: 0; }
+  18% { opacity: 1; }
+  100% { transform: scale(1) rotate(-6deg); opacity: 1; }
 }
 
 @keyframes stamp-glitch {
   0% {
-    text-shadow:
-      -7px 0 theme('colors.signal'),
-      7px 0 theme('colors.phosphor');
+    text-shadow: -7px 0 rgb(var(--color-signal)), 7px 0 rgb(var(--color-accent));
     clip-path: inset(10% 0 55% 0);
   }
   25% {
-    text-shadow:
-      6px 0 theme('colors.signal'),
-      -6px 0 theme('colors.phosphor');
+    text-shadow: 6px 0 rgb(var(--color-signal)), -6px 0 rgb(var(--color-accent));
     clip-path: inset(50% 0 5% 0);
   }
   50% {
-    text-shadow:
-      -4px 0 theme('colors.signal'),
-      4px 0 theme('colors.phosphor');
+    text-shadow: -4px 0 rgb(var(--color-signal)), 4px 0 rgb(var(--color-accent));
     clip-path: inset(0 0 0 0);
   }
   75% {
-    text-shadow:
-      3px 0 theme('colors.signal'),
-      -3px 0 theme('colors.phosphor');
+    text-shadow: 3px 0 rgb(var(--color-signal)), -3px 0 rgb(var(--color-accent));
     clip-path: inset(30% 0 20% 0);
   }
   100% {
-    text-shadow: 0 0 10px rgb(255 23 68 / 0.6);
+    text-shadow: 0 0 10px var(--glow-danger);
     clip-path: inset(0 0 0 0);
   }
 }
 
-/* Users who ask for more contrast get no scanlines or vignette. */
 @media (prefers-contrast: more) {
   .crt-scanlines,
-  .crt-vignette {
-    display: none;
-  }
+  .crt-vignette { display: none; }
 }
 
-/* Reduced motion: no flicker, no glitch, no scrolling sweeps. The stamp still appears, statically. */
 @media (prefers-reduced-motion: reduce) {
   .crt-flicker,
-  .stamp {
-    animation: none;
-  }
+  .stamp { animation: none; }
   .stamp {
     transform: rotate(-6deg);
-    text-shadow: 0 0 10px rgb(255 23 68 / 0.6);
+    text-shadow: 0 0 10px var(--glow-danger);
   }
 }

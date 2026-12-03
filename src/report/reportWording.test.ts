@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { unhashedIntegrity } from '../evidence/integrity';
 import { explain } from '../evidence/explain';
 import type { GazePoint } from '../evidence/gazeLog';
 import type { EvidenceEvent } from '../evidence/types';
@@ -47,6 +48,7 @@ function data(over: Partial<ReportData> = {}): ReportData {
     degraded: [],
     cfg: { alertThreshold: 75, cooldownMs: 10000, alpha: 0.2, aiSustainMs: 4000 },
     speech: 'not-enabled',
+    integrity: unhashedIntegrity({ caseId: 'FOV-20250101-ABC123', events: [], audit: [], startedAt: 0, endedAt: 0, generatedAt: 0, durationMs: 90000, source: 'Local webcam', simulated: false, speechAnalysis: 'off', baselineBlinkRatePerMin: null, baselineEyeContactRatio: null, appVersion: 'test', config: {}, degraded: [], imageCap: 50 }),
     ...over,
   };
 }

@@ -58,6 +58,10 @@ describe('cameraIssueFor', () => {
   it('maps a denied permission and a missing camera', () => {
     expect(cameraIssueFor({ code: 'denied' })).toBe('permission_denied');
     expect(cameraIssueFor({ code: 'no-device' })).toBe('camera_disconnected');
+    expect(cameraIssueFor({ code: 'constraints' })).toBe('camera_disconnected');
+    expect(cameraIssueFor({ code: 'unreadable' })).toBe('camera_disconnected');
+    expect(cameraIssueFor({ code: 'aborted' })).toBe('camera_disconnected');
+    expect(cameraIssueFor({ code: 'no-frames' })).toBe('camera_disconnected');
     expect(cameraIssueFor({ code: 'ended' })).toBe('camera_disconnected');
   });
 

@@ -10,6 +10,8 @@ export interface OverlayInput {
   faceBoxes: FaceBox[];
   trackedIndex: number;
   locked: boolean;
+  /** Horizontal sample values were normalized from mirrored source pixels. */
+  frameMirrored?: boolean;
 }
 
 function drawEye(ctx: CanvasRenderingContext2D, lm: Pt[], eye: EyeDef, w: number, h: number): void {
@@ -81,7 +83,8 @@ export function drawOverlay(canvas: HTMLCanvasElement, input: OverlayInput): voi
   const mx = ((a.x + b.x) / 2) * w;
   const my = ((a.y + b.y) / 2) * h;
   const scale = Math.min(w, h) * 0.006;
-  const vx = input.sample.ah * scale;
+  const sourceAh = input.frameMirrored ? -input.sample.ah : input.sample.ah;
+  const vx = sourceAh * scale;
   const vy = input.sample.av * scale;
   ctx.strokeStyle = colors.phosphor;
   ctx.lineWidth = 2;

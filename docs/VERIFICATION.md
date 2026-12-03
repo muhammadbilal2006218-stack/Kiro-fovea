@@ -537,3 +537,12 @@ Screen reader and keyboard (NVDA with Chrome, or Narrator with Edge):
 - [ ] The panel's status text is not read out as it changes. Moving to it with the reading keys reads the current status, the counter and the incident list.
 - [ ] The incident list can be reached with Tab, and each "Reviewed, no concern" and the beep button can be used with Enter or Space. The timeline picture has a text alternative.
 - [ ] The Setup checkboxes and the candidate ID box can be reached and used from the keyboard, and the consent notice is read in order.
+
+
+## Stored-evidence record and report check
+
+- [ ] Generate a report and confirm the final page is headed SESSION EVIDENCE RECORD, after the Privacy page.
+- [ ] Confirm the preview's Stored-evidence check displays a PDF SHA-256 and session record hash, plus an audit-file download.
+- [ ] Download the PDF and audit file. Confirm the displayed PDF hash matches `certutil -hashfile <pdf> SHA256` on Windows.
+- [ ] Use Check stored evidence before and after a deliberate IndexedDB edit in a test profile. Record the result and restore the test profile afterward.
+- [ ] Confirm the record explains that it is not proof, a signature or a legal chain of custody.

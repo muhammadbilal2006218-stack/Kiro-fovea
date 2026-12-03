@@ -67,6 +67,17 @@ export function fuse(s: SignalValues, cfg: FusionConfig): FusionResult {
 /** Exponential moving average. */
 export const ema = (prev: number, next: number, alpha: number): number => prev + alpha * (next - prev);
 
+/**
+ * Convert the nominal per-tick EMA factor into an elapsed-time factor. This preserves the configured response at
+ * `tickMs`, while 15 FPS, delayed frames and recovery after a pause converge at the same wall-clock rate.
+ */
+export function elapsedEmaAlpha(alpha: number, elapsedMs: number, tickMs: number): number {
+  const a = clamp01(alpha);
+  if (a === 0 || elapsedMs <= 0 || tickMs <= 0) return 0;
+  if (a === 1) return 1;
+  return 1 - Math.pow(1 - a, elapsedMs / tickMs);
+}
+
 export function bandOf(confidence: number, cfg: FusionConfig): Band {
   if (confidence >= cfg.bands.red) return 'ALERT';
   if (confidence >= cfg.bands.yellow) return 'SUSPICIOUS';

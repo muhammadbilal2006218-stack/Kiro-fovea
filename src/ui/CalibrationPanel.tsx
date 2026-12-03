@@ -1,4 +1,4 @@
-import { colors } from '../theme/tokens';
+import { uiColors as colors } from '../theme/tokens';
 import { calibrationAnnouncement } from './announce';
 
 /** 'video' means the picture is too dark or too blurry: the measurement is on hold and the notice explains why. */

@@ -1,29 +1,43 @@
+import { useEffect, useRef, useState } from 'react';
 import type { Band, GazeSample } from './contract';
 import { useReducedMotion } from './useReducedMotion';
-import { colors } from '../theme/tokens';
+import { uiColors as colors } from '../theme/tokens';
+import { initialDirectionFilter, stepDirectionFilter, type LiveHorizontalDirection } from '../tracking/directionFilter';
 
 interface Props {
   sample: GazeSample | null;
   calibrating: boolean;
   /** A blink closes the pupil more strongly than openness alone. */
   band: Band;
+  /** Keep the abstract pupil aligned with source pixels when that source is mirrored. */
+  frameMirrored?: boolean;
+  /** False during calibration, tracking loss or unusable video. */
+  trackingAvailable?: boolean;
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const RING_COLOR = { NORMAL: colors.phosphor, SUSPICIOUS: colors.amber, ALERT: colors.crimson } as const;
 
 /** Large circular iris-scope. The pupil dilates with detected eye openness. */
-export function IrisScope({ sample, calibrating, band }: Props) {
+export function IrisScope({ sample, calibrating, band, frameMirrored = false, trackingAvailable }: Props) {
   const reduced = useReducedMotion();
+  const directionState = useRef(initialDirectionFilter());
+  const [direction, setDirection] = useState<LiveHorizontalDirection>('unavailable');
+  const available = trackingAvailable ?? (!calibrating && sample !== null);
+  useEffect(() => {
+    const next = stepDirectionFilter(directionState.current, sample?.ah ?? null, sample?.t ?? performance.now(), available);
+    directionState.current = next;
+    setDirection(next.direction);
+  }, [available, sample?.ah, sample?.t]);
   const openness = sample ? clamp(sample.openness, 0, 1.2) : 0.5;
   const pupil = 12 + openness * 26;
-  const gx = sample ? clamp(sample.gx, -1, 1) * 22 : 0;
+  const gx = sample ? clamp(frameMirrored ? -sample.gx : sample.gx, -1, 1) * 22 : 0;
   const gy = sample ? clamp(sample.gy, -1, 1) * 16 : 0;
   const ring = calibrating ? colors['phosphor-dim'] : RING_COLOR[band];
   const ticks = Array.from({ length: 36 }, (_, i) => i * 10);
   const label = sample
-    ? `Iris scope. Eye openness ${Math.round(openness * 100)} percent.`
-    : 'Iris scope. No subject.';
+    ? `Iris scope. Live horizontal direction ${direction}. Eye openness ${Math.round(openness * 100)} percent.`
+    : 'Iris scope. Direction unavailable. No subject.';
 
   return (
     <section className="panel p-3" aria-label="Iris scope">
@@ -82,7 +96,7 @@ export function IrisScope({ sample, calibrating, band }: Props) {
         </svg>
       </div>
       <p className="mt-1 text-center text-xs text-ink/80">
-        OPENNESS {sample ? `${Math.round(openness * 100)}%` : '--'}
+        DIRECTION {direction.toUpperCase()} &nbsp; OPENNESS {sample ? `${Math.round(openness * 100)}%` : '--'}
       </p>
     </section>
   );

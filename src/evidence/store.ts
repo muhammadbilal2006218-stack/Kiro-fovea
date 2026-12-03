@@ -1,12 +1,14 @@
 import type { Baseline } from '../detectors/types';
 import type { Incident, ReviewState } from '../monitoring/types';
+import { AuditLog, type AuditEntry, type AuditKind } from './auditLog';
 import { imagesToDrop, MAX_STORED_IMAGES, MAX_TIMELINE_POINTS } from './cap';
 import { MAX_GAZE_POINTS, type GazePoint } from './gazeLog';
 import type { StripFrame } from './strip';
 import type { EvidenceEvent, SessionMeta, TimelinePoint } from './types';
 
 const DB_NAME = 'fovea-session';
-const DB_VERSION = 3;
+// Version 4 adds the audit store after version 3 introduced gaze and incidents.
+const DB_VERSION = 4;
 const FLUSH_EVERY = 15;
 const GAZE_FLUSH_EVERY = 100;
 const STORES: Array<[string, string]> = [
@@ -15,6 +17,7 @@ const STORES: Array<[string, string]> = [
   ['meta', 'key'],
   ['gaze', 'tMs'],
   ['incidents', 'id'],
+  ['audit', 'seq'],
 ];
 
 function openDb(): Promise<IDBDatabase | null> {
@@ -60,6 +63,7 @@ export class SessionStore {
   meta: SessionMeta | null = null;
   persistent = false;
   private db: IDBDatabase | null = null;
+  private auditLog = new AuditLog();
   private pendingTimeline: TimelinePoint[] = [];
   private pendingGaze: GazePoint[] = [];
 
@@ -81,6 +85,36 @@ export class SessionStore {
     this.gaze = (await read<GazePoint>('gaze')).sort((a, b) => a.tMs - b.tMs);
     this.incidents = (await read<Incident>('incidents')).sort((a, b) => a.startMs - b.startMs);
     this.meta = (await read<SessionMeta>('meta'))[0] ?? null;
+    this.auditLog.load(await read<AuditEntry>('audit'));
+  }
+
+  /** The append-only audit entries stored with this session. */
+  get audit(): AuditEntry[] {
+    return this.auditLog.entries;
+  }
+
+  /** Append an audit entry and mirror it to IndexedDB without blocking the live loop. */
+  logAudit(kind: AuditKind, text: string, at: number = Date.now()): AuditEntry {
+    const { entry, dropped } = this.auditLog.add(kind, text, at);
+    void this.put('audit', entry);
+    for (const old of dropped) void this.remove('audit', old.seq);
+    return entry;
+  }
+
+  /** Read the stored event and audit records for a later evidence check. */
+  async readPersisted(): Promise<{ events: EvidenceEvent[]; audit: AuditEntry[]; fromDb: boolean }> {
+    if (!this.db) return { events: [...this.events], audit: [...this.audit], fromDb: false };
+    const read = <T>(name: string) =>
+      new Promise<T[]>((resolve, reject) => {
+        const req = this.db!.transaction(name, 'readonly').objectStore(name).getAll();
+        req.onsuccess = () => resolve(req.result as T[]);
+        req.onerror = () => reject(req.error);
+      });
+    return {
+      events: (await read<EvidenceEvent>('events')).sort((a, b) => a.tMs - b.tMs),
+      audit: (await read<AuditEntry>('audit')).sort((a, b) => a.seq - b.seq),
+      fromDb: true,
+    };
   }
 
   hasData(): boolean {
@@ -117,9 +151,11 @@ export class SessionStore {
         e.eyeImageSize = null;
         e.strip = null;
         await this.put('events', e);
+        this.logAudit('evidence_dropped', `Photo for ${e.id} dropped by the ${MAX_STORED_IMAGES}-image cap. Its details are kept.`);
       }
     }
     await this.put('events', ev);
+    this.logAudit('evidence_stored', `Evidence stored for ${ev.id} (${ev.image ? 'photo' : 'no photo'}).`);
   }
 
   /**
@@ -228,11 +264,13 @@ one clears it. */
     this.meta = null;
     this.pendingTimeline = [];
     this.pendingGaze = [];
+    this.auditLog.clear();
     if (!this.db) return;
     try {
-      const tx = this.db.transaction(['events', 'timeline', 'gaze', 'meta', 'incidents'], 'readwrite');
+      const tx = this.db.transaction(['events', 'timeline', 'gaze', 'meta', 'incidents', 'audit'], 'readwrite');
       tx.objectStore('events').clear();
       tx.objectStore('incidents').clear();
+      tx.objectStore('audit').clear();
       tx.objectStore('timeline').clear();
       tx.objectStore('gaze').clear();
       tx.objectStore('meta').clear();
@@ -242,7 +280,18 @@ one clears it. */
     }
   }
 
-  private async put(name: 'events' | 'meta' | 'incidents', value: unknown): Promise<void> {
+  private async remove(name: 'audit', key: number): Promise<void> {
+    if (!this.db) return;
+    try {
+      const tx = this.db.transaction(name, 'readwrite');
+      tx.objectStore(name).delete(key);
+      await done(tx);
+    } catch {
+      /* keep running in memory */
+    }
+  }
+
+  private async put(name: 'events' | 'meta' | 'incidents' | 'audit', value: unknown): Promise<void> {
     if (!this.db) return;
     try {
       const tx = this.db.transaction(name, 'readwrite');

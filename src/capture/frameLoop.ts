@@ -12,6 +12,8 @@ export interface FrameLoopOptions {
   /** Receives a downscaled frame canvas and a monotonic timestamp in ms. */
   process: (frame: HTMLCanvasElement, t: number) => void;
   onStats: (s: LoopStats) => void;
+  /** Called at the analysis cadence when the stream is present but no drawable frame is available. */
+  onFrameUnavailable?: (t: number) => void;
   /** Longest side of the analysis frame in px. */
   maxSide?: number;
 }
@@ -41,7 +43,11 @@ export function startFrameLoop(opts: FrameLoopOptions): () => void {
     if (now - lastRun < interval - 2) return;
 
     const v = opts.video;
-    if (!ctx || v.readyState < 2 || v.videoWidth === 0) return;
+    if (!ctx || v.readyState < 2 || v.videoWidth === 0 || v.videoHeight === 0) {
+      lastRun = now;
+      opts.onFrameUnavailable?.(now);
+      return;
+    }
 
     const scale = Math.min(1, maxSide / Math.max(v.videoWidth, v.videoHeight));
     const w = Math.round(v.videoWidth * scale);

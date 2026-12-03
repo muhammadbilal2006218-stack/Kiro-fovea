@@ -1,11 +1,13 @@
 import { useEffect, useRef } from 'react';
 import type { GazeSample } from './contract';
-import { colors } from '../theme/tokens';
+import { readUiColors } from '../theme/tokens';
+import type { Theme } from '../theme/theme';
 import { useReducedMotion } from './useReducedMotion';
 
 interface Props {
   /** Returns the live sample buffer. Read every frame so React does not re-render. */
   getSamples: () => GazeSample[];
+  theme?: Theme;
 }
 
 const W = 720;
@@ -14,7 +16,7 @@ const WINDOW_MS = 10000;
 const RANGE_DEG = 40;
 
 /** Scrolling EKG-style trace of horizontal (bright) and vertical (dim) gaze angle. */
-export function EkgTrace({ getSamples }: Props) {
+export function EkgTrace({ getSamples, theme = 'dark' }: Props) {
   const ref = useRef<HTMLCanvasElement>(null);
   const reduced = useReducedMotion();
 
@@ -30,6 +32,7 @@ export function EkgTrace({ getSamples }: Props) {
     const y = (deg: number) => H / 2 - (Math.max(-RANGE_DEG, Math.min(RANGE_DEG, deg)) / RANGE_DEG) * (H / 2 - 6);
 
     const draw = (now: number) => {
+      const colors = readUiColors(document.documentElement);
       raf = requestAnimationFrame(draw);
       if (now - last < interval) return;
       last = now;
@@ -97,7 +100,7 @@ export function EkgTrace({ getSamples }: Props) {
 
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  }, [getSamples, reduced]);
+  }, [getSamples, reduced, theme]);
 
   return (
     <section className="panel p-3" aria-label="Gaze trace">

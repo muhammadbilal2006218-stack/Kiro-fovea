@@ -1,4 +1,4 @@
-import { colors } from '../theme/tokens';
+import { uiColors as colors } from '../theme/tokens';
 import type { Band } from './contract';
 
 interface Props {
@@ -34,15 +34,15 @@ export function Gauge({ value, band, calibrating }: Props) {
   const text = calibrating ? 'CALIBRATING' : `${Math.round(v)}% ${BAND_LABEL[band]}`;
 
   return (
-    <section className="panel p-3" aria-label="Confidence gauge">
-      <h2 className="font-display text-2xl text-phosphor glow">CONFIDENCE</h2>
+    <section className="panel p-3" aria-label="Observation confidence gauge">
+      <h2 className="font-display text-2xl text-phosphor glow">OBSERVATION CONFIDENCE</h2>
       <div
         role="meter"
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={calibrating ? undefined : Math.round(v)}
         aria-valuetext={text}
-        aria-label="Confidence"
+        aria-label="Observation confidence"
       >
         <svg viewBox="0 0 200 115" className="w-full" aria-hidden="true">
           <path d={arc(0, 40, 80)} stroke={colors.phosphor} strokeWidth="8" fill="none" opacity="0.55" />
@@ -59,6 +59,7 @@ export function Gauge({ value, band, calibrating }: Props) {
           </text>
         </svg>
       </div>
+      <p className="text-center text-xs text-ink/80">Signal agreement over recent observations, not gaze direction.</p>
     </section>
   );
 }

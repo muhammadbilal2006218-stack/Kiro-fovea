@@ -239,6 +239,13 @@ describe('Setup: interview checks and the consent notice', () => {
     expect(h).not.toContain('What is saved on this device');
   });
 
+  it('explains mirrored source pixels with an unambiguous left-hand check', () => {
+    const h = decode(setup());
+    expect(h).toContain("Source pixels are mirrored (in Fovea's live video, my physical left hand appears on the left)");
+    expect(h).toContain('Leave this off when the hand appears on the right');
+    expect(h).toContain('Start OBS Virtual Camera before checking it');
+  });
+
   it('says the checks are not used in demo mode', () => {
     const h = setup(DEFAULT_CHECKS, 'demo');
     expect(h).toContain('Not used in demo mode.');

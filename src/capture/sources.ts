@@ -1,5 +1,15 @@
 export type SourceKind = 'webcam' | 'screen';
-export type CaptureErrorCode = 'denied' | 'no-device' | 'cancelled' | 'ended' | 'unsupported' | 'unknown';
+export type CaptureErrorCode =
+  | 'denied'
+  | 'no-device'
+  | 'constraints'
+  | 'unreadable'
+  | 'aborted'
+  | 'no-frames'
+  | 'cancelled'
+  | 'ended'
+  | 'unsupported'
+  | 'unknown';
 
 export interface CaptureSession {
   stream: MediaStream;
@@ -26,11 +36,26 @@ export function mapError(e: unknown, kind: SourceKind): CaptureError {
       ? new CaptureError('cancelled', 'SCREEN SHARE CANCELLED OR BLOCKED. Choose a window or tab to continue.')
       : new CaptureError('denied', 'CAMERA ACCESS DENIED. Allow camera access in the browser address bar, then retry.');
   }
-  if (name === 'NotFoundError' || name === 'OverconstrainedError') {
+  if (name === 'NotFoundError') {
     return new CaptureError('no-device', 'NO CAMERA FOUND. Connect a camera or choose another device.');
   }
-  if (name === 'AbortError' || name === 'NotReadableError') {
-    return new CaptureError('no-device', 'CAMERA IN USE. Close other apps using the camera, then retry.');
+  if (name === 'OverconstrainedError') {
+    return kind === 'screen'
+      ? new CaptureError('constraints', 'SCREEN CAPTURE CONSTRAINTS COULD NOT BE MET. Choose another window or tab.')
+      : new CaptureError('constraints', 'SELECTED CAMERA UNAVAILABLE. Refresh the camera list and select the device again.');
+  }
+  if (name === 'NotReadableError') {
+    return kind === 'screen'
+      ? new CaptureError('unreadable', 'SCREEN CAPTURE COULD NOT START. Choose the window or tab again.')
+      : new CaptureError(
+          'unreadable',
+          'CAMERA COULD NOT START. If this is OBS Virtual Camera, start Virtual Camera in OBS first. Otherwise close other apps using the camera, reselect it, and retry.',
+        );
+  }
+  if (name === 'AbortError') {
+    return kind === 'screen'
+      ? new CaptureError('aborted', 'SCREEN CAPTURE START ABORTED. Choose the window or tab again.')
+      : new CaptureError('aborted', 'CAMERA START ABORTED. Reselect the camera and retry.');
   }
   if (name === 'TypeError') {
     return new CaptureError('unsupported', 'CAPTURE NOT SUPPORTED in this browser. Use Chrome or Edge desktop.');
@@ -57,11 +82,102 @@ export async function startWebcam(deviceId?: string): Promise<CaptureSession> {
   };
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ video, audio: false });
-    const settings = stream.getVideoTracks()[0]?.getSettings();
-    return { stream, kind: 'webcam', hasAudio: stream.getAudioTracks().length > 0, deviceId: settings?.deviceId };
+    const track = stream.getVideoTracks()[0];
+    if (!track) {
+      stopStream(stream);
+      throw new CaptureError('no-device', 'CAMERA STREAM HAS NO VIDEO TRACK. Select another camera and retry.');
+    }
+    const settings = track.getSettings();
+    return { stream, kind: 'webcam', hasAudio: stream.getAudioTracks().length > 0, deviceId: settings.deviceId };
   } catch (e) {
+    if (e instanceof CaptureError) throw e;
     throw mapError(e, 'webcam');
   }
+}
+
+export interface VideoSignalDiagnostics {
+  trackReadyState: MediaStreamTrackState;
+  trackMuted: boolean;
+  trackEnabled: boolean;
+  videoReadyState: number;
+  width: number;
+  height: number;
+}
+
+/** A snapshot of the browser track and video-element state, used in diagnostics and tests. */
+export function inspectVideoSignal(video: HTMLVideoElement, track: MediaStreamTrack): VideoSignalDiagnostics {
+  return {
+    trackReadyState: track.readyState,
+    trackMuted: track.muted,
+    trackEnabled: track.enabled,
+    videoReadyState: video.readyState,
+    width: video.videoWidth,
+    height: video.videoHeight,
+  };
+}
+
+const signalReady = (d: VideoSignalDiagnostics): boolean =>
+  d.trackReadyState === 'live' && !d.trackMuted && d.trackEnabled && d.videoReadyState >= 2 && d.width > 0 && d.height > 0;
+
+/**
+ * Wait until an acquired stream supplies a real frame. A virtual camera can open successfully but remain muted or
+ * report zero dimensions; those states must not be mistaken for a working camera.
+ */
+export async function waitForVideoSignal(
+  video: HTMLVideoElement,
+  track: MediaStreamTrack,
+  timeoutMs = 5000,
+  label: 'CAMERA' | 'SHARED VIDEO' = 'CAMERA',
+): Promise<VideoSignalDiagnostics> {
+  const deadline = performance.now() + Math.max(0, timeoutMs);
+  let state = inspectVideoSignal(video, track);
+  while (!signalReady(state) && performance.now() < deadline) {
+    if (state.trackReadyState === 'ended') break;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    state = inspectVideoSignal(video, track);
+  }
+  if (signalReady(state)) return state;
+  if (state.trackReadyState === 'ended') {
+    throw new CaptureError('ended', `${label} STREAM ENDED BEFORE A VIDEO FRAME ARRIVED. Reselect the source and retry.`);
+  }
+  if (!state.trackEnabled) {
+    throw new CaptureError('no-frames', `${label} STREAM OPENED, BUT ITS VIDEO TRACK IS DISABLED. Enable the source and retry.`);
+  }
+  if (state.trackMuted) {
+    throw new CaptureError(
+      'no-frames',
+      label === 'CAMERA'
+        ? 'CAMERA STREAM OPENED, BUT THE VIDEO TRACK IS MUTED. If this is OBS Virtual Camera, start Virtual Camera and confirm the OBS scene is active, then retry.'
+        : 'SHARED VIDEO STREAM OPENED, BUT THE VIDEO TRACK IS MUTED. Resume sharing or choose the window or tab again.',
+    );
+  }
+  if (state.width === 0 || state.height === 0) {
+    throw new CaptureError(
+      'no-frames',
+      `${label} STREAM OPENED, BUT VIDEO DIMENSIONS STAYED ${state.width} x ${state.height}. Start the source output, reselect it, and retry.`,
+    );
+  }
+  throw new CaptureError('no-frames', `${label} STREAM OPENED, BUT NO VIDEO FRAME ARRIVED. Reselect the source and retry.`);
+}
+
+/** Attach a stream and verify that the video element receives actual frames. */
+export async function attachVideoStream(
+  video: HTMLVideoElement,
+  stream: MediaStream,
+  timeoutMs = 5000,
+  label: 'CAMERA' | 'SHARED VIDEO' = 'CAMERA',
+): Promise<VideoSignalDiagnostics> {
+  const track = stream.getVideoTracks()[0];
+  if (!track) throw new CaptureError('no-device', `${label} STREAM HAS NO VIDEO TRACK. Select another source and retry.`);
+  video.muted = true;
+  video.playsInline = true;
+  video.srcObject = stream;
+  try {
+    await video.play();
+  } catch {
+    throw new CaptureError('unreadable', `${label} STREAM OPENED, BUT VIDEO PLAYBACK COULD NOT START. Reselect the source and retry.`);
+  }
+  return waitForVideoSignal(video, track, timeoutMs, label);
 }
 
 /**
@@ -136,13 +252,15 @@ export function watchPermission(name: 'camera' | 'microphone', onChange: (s: Per
  * Ask for camera access now (call from a click), release the camera again, and return the camera
  * list. Device names are only available after permission is granted.
  */
-export async function requestCameraAccess(): Promise<MediaDeviceInfo[]> {
+export async function requestCameraAccess(deviceId?: string): Promise<MediaDeviceInfo[]> {
   if (!navigator.mediaDevices?.getUserMedia) throw new CaptureError('unsupported', 'CAMERA API NOT AVAILABLE.');
+  const probe = await startWebcam(deviceId);
   try {
-    const probe = await navigator.mediaDevices.getUserMedia({ video: true });
-    stopStream(probe);
-  } catch (e) {
-    throw mapError(e, 'webcam');
+    const video = document.createElement('video');
+    await attachVideoStream(video, probe.stream);
+    video.srcObject = null;
+  } finally {
+    stopStream(probe.stream);
   }
   return listCameras();
 }

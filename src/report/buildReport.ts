@@ -5,6 +5,16 @@ import { formatClock } from '../evidence/annotate';
 import { primaryReason } from '../evidence/explain';
 import { describeGaze, type GazeDirection, type GazePoint } from '../evidence/gazeLog';
 import { ALERT_LABEL, PRIVACY_LOCAL, PRIVACY_SPEECH, PRIVACY_STORAGE } from '../evidence/labels';
+import {
+  CHECK_LATER_TEXT,
+  HASH_UNAVAILABLE_TEXT,
+  imageCaption,
+  INTEGRITY_HEDGE,
+  INTEGRITY_NOT_SIGNATURE,
+  linkEnds,
+  PDF_HASH_NOTE,
+  type IntegrityBundle,
+} from '../evidence/integrity';
 import type { EvidenceEvent, MonitoringMeta, TimelinePoint } from '../evidence/types';
 import { WEIGHTED_IDS } from '../fusion/fuse';
 import { colors } from '../theme/tokens';
@@ -42,6 +52,8 @@ export interface ReportData {
   incidents?: Incident[];
   /** What the monitoring checks were set to. */
   monitoring?: MonitoringMeta;
+  /** The stored-evidence record, hashes and audit summary built before the PDF. */
+  integrity: IntegrityBundle;
 }
 
 /** Seconds of unusable video by kind, rounded. Pure, so the cover line can be tested without a PDF. */
@@ -511,6 +523,7 @@ export function buildReport(data: ReportData, assets: ReportAssets): { blob: Blo
     if (close || strip.length > 0) {
       write(EYE_IMAGE_NOTE, { size: 8, color: colors['phosphor-dim'], gap: 3 });
     }
+    write(imageCaption(data.integrity, e.id), { size: 8, color: colors['phosphor-dim'], gap: 3 });
 
     write('WHY IT WAS FLAGGED', { size: 11, color: colors.phosphor, bold: true, gap: 2 });
     e.explanation.forEach((s) => write(`- ${s}`, { size: 9, gap: 1.5 }));
@@ -613,6 +626,57 @@ export function buildReport(data: ReportData, assets: ReportAssets): { blob: Blo
   // PRIVACY_STORAGE already says eye images stay on this device and are removed by Wipe, so the eye-image note is
   // not repeated here. It still appears on each event page that shows eye images.
   write(PRIVACY_STORAGE, { size: 10 });
+
+  // 7. Stored-evidence record, after privacy so it is the final report page.
+  const record = data.integrity.record;
+  paintPage('SESSION EVIDENCE RECORD');
+  write('SESSION EVIDENCE RECORD', { size: 18, color: colors.phosphor, bold: true, gap: 4 });
+  write(INTEGRITY_HEDGE, { size: 9, gap: 2 });
+  write(INTEGRITY_NOT_SIGNATURE, { size: 9, gap: 4 });
+  rule();
+  write('SESSION RECORD HASH', { size: 11, color: colors.phosphor, bold: true, gap: 2 });
+  write(data.integrity.sessionRecordHash ?? HASH_UNAVAILABLE_TEXT, {
+    size: 10,
+    color: data.integrity.sessionRecordHash ? colors.ink : colors.amber,
+    gap: 1,
+  });
+  write(CHECK_LATER_TEXT, { size: 9, bold: true, gap: 1 });
+  write(PDF_HASH_NOTE, { size: 8, color: colors['phosphor-dim'], gap: 4 });
+
+  const detail = (label: string, value: string) => write(`${label}: ${value}`, { size: 9, gap: 1.5 });
+  write('SESSION RECORD', { size: 11, color: colors.phosphor, bold: true, gap: 2 });
+  detail('Session ID', record.sessionId);
+  detail('Started (UTC)', record.startedAt);
+  detail('Ended (UTC)', record.endedAt);
+  detail('Duration', formatClock(record.durationMs));
+  detail('Input source', record.label ? `${record.source} [${record.label}]` : record.source);
+  detail('Events generated', `${record.events.total} (${ALERT_LABEL.AI_DETECTED} ${record.events.byType.AI_DETECTED}, ${ALERT_LABEL.FALSE} ${record.events.byType.FALSE})`);
+  detail('Evidence captured', `photos ${record.evidence.photos}, eye close-ups ${record.evidence.eyeCloseups}, strip frames ${record.evidence.stripFrames}`);
+  write('AUDIT LOG SUMMARY', { size: 11, color: colors.phosphor, bold: true, gap: 2 });
+  const auditKinds = Object.entries(record.audit.byKind).map(([kind, count]) => `${kind.replace(/_/g, ' ')} ${count}`).join(', ');
+  detail('Audit entries', `${record.audit.entries}${auditKinds ? ` (${auditKinds})` : ''}`);
+  detail('First entry', record.audit.first ? `#${record.audit.first.seq}  ${new Date(record.audit.first.at).toISOString()}  ${record.audit.first.text}` : 'none');
+  detail('Last entry', record.audit.last ? `#${record.audit.last.seq}  ${new Date(record.audit.last.at).toISOString()}  ${record.audit.last.text}` : 'none');
+  detail('Audit record hash', record.audit.hash ?? HASH_UNAVAILABLE_TEXT);
+  const calibration = record.calibration.status === 'completed' ? 'completed' : record.calibration.status === 'recalibrated' ? `recalibrated ${record.calibration.recalibrations} ${record.calibration.recalibrations === 1 ? 'time' : 'times'}` : 'not completed';
+  detail('Calibration', calibration);
+  detail('Baseline', `blink rate ${record.calibration.baselineBlinkRatePerMin === null ? 'not recorded' : `${record.calibration.baselineBlinkRatePerMin.toFixed(1)} per minute`}; eye-contact ratio ${record.calibration.baselineEyeContactRatio === null ? 'not recorded' : record.calibration.baselineEyeContactRatio.toFixed(2)}`);
+  detail('Evidence not kept', `${record.evidence.photosMissing} events with no photo; ${record.evidence.droppedByCap} photos dropped by the ${record.evidence.imageCap}-image cap`);
+  detail('Report generated (UTC)', record.reportGeneratedAt);
+  detail('Speech analysis', record.configuration.speechAnalysis === 'unknown' ? 'unknown (the session was recovered after a reload)' : record.configuration.speechAnalysis);
+  detail('App version', record.configuration.appVersion);
+  detail('Degraded modes', record.degraded.length ? record.degraded.join('; ') : 'none recorded');
+  if (!data.integrity.hashAvailable) {
+    write(`Hash chain: ${HASH_UNAVAILABLE_TEXT}. The record is complete but has no hashes.`, { size: 9, color: colors.amber, gap: 3 });
+  } else if (data.integrity.chain.length === 0) {
+    write('There are no events, so the chain has no links.', { size: 9, gap: 3 });
+  } else {
+    write('EVENT HASH CHAIN', { size: 11, color: colors.phosphor, bold: true, gap: 2 });
+    for (const link of data.integrity.chain) {
+      const event = data.events.find((e) => e.id === link.eventId);
+      write(`${String(link.index).padStart(3)}  ${link.eventId.padEnd(8)} ${event ? `T+${formatClock(event.tMs)}` : ''}  ${linkEnds(link.hash)}`, { size: 9, gap: 1 });
+    }
+  }
 
   // Footer on every page
   const pages = doc.getNumberOfPages();

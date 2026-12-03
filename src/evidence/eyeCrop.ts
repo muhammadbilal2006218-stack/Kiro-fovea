@@ -47,6 +47,7 @@ function drawIris(
   frame: [number, number],
   layout: Layout,
   sample: GazeSample,
+  frameMirrored: boolean,
 ) {
   const c = lm[eye.iris];
   const edge = lm[eye.irisRing[1]];
@@ -66,7 +67,8 @@ function drawIris(
   // keeping its direction, so that the tip and head stay inside the image. The band below the crop gives a
   // downward arrow room to be drawn in full.
   const k = layout.h * ARROW_PER_DEG;
-  const fit = fitArrow(cx, cy, sample.ah * k, sample.av * k, layout.w, layout.totalH, ARROW_MARGIN);
+  const sourceAh = frameMirrored ? -sample.ah : sample.ah;
+  const fit = fitArrow(cx, cy, sourceAh * k, sample.av * k, layout.w, layout.totalH, ARROW_MARGIN);
   const vx = fit.ex - cx;
   const vy = fit.ey - cy;
   if (Math.hypot(vx, vy) > 4) {
@@ -95,6 +97,7 @@ export async function captureEyeCloseup(
   src: FrameSource,
   landmarks: Pt[] | null,
   sample: GazeSample | null,
+  frameMirrored = false,
 ): Promise<EyeImage | null> {
   const frame = frameSize(src);
   const box = eyeCropBox(landmarks, frame[0], frame[1], CLOSEUP_PADDING);
@@ -116,8 +119,8 @@ export async function captureEyeCloseup(
   ctx.drawImage(src, box.x, box.y, box.w, box.h, 0, 0, w, h);
   if (sample) {
     const layout: Layout = { w, h, totalH };
-    drawIris(ctx, landmarks, RIGHT_EYE, box, scale, frame, layout, sample);
-    drawIris(ctx, landmarks, LEFT_EYE, box, scale, frame, layout, sample);
+    drawIris(ctx, landmarks, RIGHT_EYE, box, scale, frame, layout, sample, frameMirrored);
+    drawIris(ctx, landmarks, LEFT_EYE, box, scale, frame, layout, sample, frameMirrored);
   }
   const blob = await toJpeg(canvas, 0.82);
   canvas.width = canvas.height = 0;

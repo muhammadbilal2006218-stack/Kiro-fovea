@@ -9,7 +9,7 @@ import { initSustain, stepSustain, type SustainState } from '../detectors/sustai
 import type { Baseline, Category, GazeSample, SignalValues } from '../detectors/types';
 import { shouldSnapshot } from './alertGate';
 import type { FusionConfig } from './config';
-import { activeCategories, bandOf, ema, emptyContributions, fuse, type Band, type WeightedId } from './fuse';
+import { activeCategories, bandOf, elapsedEmaAlpha, ema, emptyContributions, fuse, type Band, type WeightedId } from './fuse';
 
 export type AlertType = 'AI_DETECTED' | 'FALSE';
 
@@ -171,12 +171,15 @@ export class Engine {
   step(input: StepInput): EngineState {
     const cfg = this.getCfg();
     const { nowMs } = input;
-    if (nowMs - this.lastTick < cfg.tickMs) {
+    const elapsedMs = Number.isFinite(this.lastTick) ? nowMs - this.lastTick : cfg.tickMs;
+    if (elapsedMs < cfg.tickMs) {
       return this.state.alert ? (this.state = { ...this.state, alert: null }) : this.state;
     }
     this.lastTick = nowMs;
 
-    const live = input.status === 'tracking' && input.baseline !== null;
+    const latest = input.samples[input.samples.length - 1];
+    const sampleFresh = !!latest && nowMs - latest.t <= cfg.maxSampleAgeMs;
+    const live = input.status === 'tracking' && input.baseline !== null && sampleFresh;
     const calibrating = input.status === 'calibrating' || input.baseline === null;
 
     let signals: SignalValues = { ...ZERO_SIGNALS };
@@ -215,7 +218,8 @@ export class Engine {
 
     const fused = fuse(signals, cfg);
     const readingComposite = fused.reading;
-    this.smoothed = ema(this.smoothed, live ? fused.raw : 0, cfg.smoothingAlpha);
+    const alpha = elapsedEmaAlpha(cfg.smoothingAlpha, elapsedMs, cfg.tickMs);
+    this.smoothed = ema(this.smoothed, live ? fused.raw : 0, alpha);
     const categories = activeCategories(signals, cfg);
 
     // AI DETECTED: reading score high for a continuous period.

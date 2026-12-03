@@ -64,13 +64,22 @@ export function headPose(data: ArrayLike<number>): { yaw: number; pitch: number 
   return { yaw, pitch };
 }
 
-/** Combined gaze angle in degrees: head pose plus iris offset. */
+export function normalizeHorizontal(value: number, frameMirrored: boolean): number {
+  const normalized = frameMirrored ? -value : value;
+  return normalized === 0 ? 0 : normalized;
+}
+
+/**
+ * Combined gaze in image-space degrees. MediaPipe's facial transformation yaw uses the opposite horizontal sign
+ * from its image landmarks: on an unmirrored camera, a turn toward image right has negative yaw while an iris
+ * shift toward image right is positive. Negate yaw once here so both terms use image space before they are added.
+ */
 export function combinedGaze(
   iris: { x: number; y: number },
   pose: { yaw: number; pitch: number },
 ): { ah: number; av: number } {
   return {
-    ah: pose.yaw + iris.x * C.irisDegX,
+    ah: -pose.yaw + iris.x * C.irisDegX,
     av: pose.pitch + iris.y * C.irisDegY,
   };
 }

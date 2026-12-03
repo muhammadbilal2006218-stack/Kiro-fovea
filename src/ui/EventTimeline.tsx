@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { formatClock } from '../evidence/annotate';
 import { ALERT_LABEL } from '../evidence/labels';
-import { colors } from '../theme/tokens';
+import { readUiColors } from '../theme/tokens';
+import type { Theme } from '../theme/theme';
 import type { AlertType, TimelinePoint } from './contract';
 
 export interface TimelineEvent {
@@ -18,6 +19,9 @@ interface Props {
   getPoints: () => TimelinePoint[];
   events: TimelineEvent[];
   simulated: boolean;
+  theme?: Theme;
+  /** When given, each listed moment gets an Inspect button that passes its event id. */
+  onSelect?: (eventId: string) => void;
 }
 
 const W = 900;
@@ -29,7 +33,7 @@ const MIN_SPAN_MS = 60 * 1000;
 
 
 /** Live confidence over time with flagged moments marked, plus the same moments as a text list. */
-export function EventTimeline({ getPoints, events, simulated }: Props) {
+export function EventTimeline({ getPoints, events, simulated, onSelect, theme = 'dark' }: Props) {
   const ref = useRef<HTMLCanvasElement>(null);
   const eventsRef = useRef(events);
   eventsRef.current = events;
@@ -40,6 +44,7 @@ export function EventTimeline({ getPoints, events, simulated }: Props) {
     if (!canvas || !ctx) return;
 
     const draw = () => {
+      const colors = readUiColors(document.documentElement);
       const pts = getPoints();
       const evs = eventsRef.current;
       const lastT = Math.max(pts.length ? pts[pts.length - 1].tMs : 0, evs.length ? evs[evs.length - 1].tMs : 0);
@@ -130,7 +135,7 @@ export function EventTimeline({ getPoints, events, simulated }: Props) {
     draw();
     const id = setInterval(draw, 1000);
     return () => clearInterval(id);
-  }, [getPoints]);
+  }, [getPoints, theme]);
 
   return (
     <section className="panel p-3" aria-label="Event timeline">
@@ -156,6 +161,11 @@ export function EventTimeline({ getPoints, events, simulated }: Props) {
               <span className="text-ink/80">{i + 1}.</span> T+{formatClock(e.tMs)}{' '}
               <span className="text-crimson">{ALERT_LABEL[e.type]}</span> {e.confidence.toFixed(1)}%
               {e.manual ? <span className="text-amber"> (manual scenario)</span> : null}
+              {onSelect ? (
+                <button type="button" className="btn ml-2 px-2 py-0 text-xs" onClick={() => onSelect(e.id)}>
+                  Inspect<span className="sr-only"> moment {i + 1}</span>
+                </button>
+              ) : null}
             </li>
           ))}
         </ol>

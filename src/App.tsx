@@ -17,6 +17,7 @@ import {
   type QualityEvent,
 } from './capture/frameQuality';
 import {
+  attachVideoStream,
   CaptureError,
   listCameras,
   requestCameraAccess,
@@ -35,9 +36,20 @@ import { buildScenario } from './demo/scenario';
 import { DEMO_H, DEMO_W } from './demo/synthFace';
 import type { Contradiction } from './detectors/claims';
 import { annotateFrame } from './evidence/annotate';
+import { alertText } from './evidence/auditLog';
 import { blobToDataUrl } from './evidence/blobs';
+import { MAX_STORED_IMAGES } from './evidence/cap';
 import { captureEyeCloseup, type FrameSource } from './evidence/eyeCrop';
 import { explain } from './evidence/explain';
+import {
+  buildIntegrity,
+  buildSidecar,
+  getDigest,
+  sha256Hex,
+  sidecarFilename,
+  sidecarText,
+  type IntegrityBundle,
+} from './evidence/integrity';
 import { classifyGaze, GAZE_LOG_INTERVAL_MS } from './evidence/gazeLog';
 import { ALERT_LABEL, PRIVACY_LOCAL, PRIVACY_SPEECH_ON, PRIVACY_STORAGE } from './evidence/labels';
 import { SessionStore } from './evidence/store';
@@ -61,6 +73,9 @@ import { CrtOverlay } from './ui/CrtOverlay';
 import { DebugPanel } from './ui/DebugPanel';
 import { EkgTrace } from './ui/EkgTrace';
 import { EventTimeline } from './ui/EventTimeline';
+import { SessionReview } from './ui/SessionReview';
+import { gazeKey, incidentKey } from './ui/sessionLog';
+import { useSessionLog } from './ui/useSessionLog';
 import { Gauge } from './ui/Gauge';
 import { IrisScope } from './ui/IrisScope';
 import { LandingScreen } from './ui/LandingScreen';
@@ -72,8 +87,11 @@ import { SessionTimer, type RunState } from './ui/SessionTimer';
 import { SetupScreen, type SetupSource } from './ui/SetupScreen';
 import { Stamp } from './ui/Stamp';
 import { TelemetryPanel } from './ui/TelemetryPanel';
+import { ThemeToggle } from './ui/ThemeToggle';
 import { TranscriptPanel } from './ui/TranscriptPanel';
 import { WhyPanel } from './ui/WhyPanel';
+import { version as APP_VERSION } from '../package.json';
+import { applyTheme, loadTheme, saveTheme, type Theme } from './theme/theme';
 
 type Phase = 'idle' | 'loading' | 'running';
 type SessionState = 'none' | 'active' | 'ended';
@@ -92,6 +110,7 @@ const SCREEN_TITLE: Record<Screen, string> = {
 const BAND_WORD = { NORMAL: 'Normal', SUSPICIOUS: 'Elevated', ALERT: 'Alert' } as const;
 
 export default function App() {
+  const [theme, setTheme] = useState<Theme>(() => loadTheme(window.localStorage));
   const compat = useMemo(() => detectCompat(), []);
   const [screen, setScreen] = useState<Screen>('landing');
   const [setupSource, setSetupSource] = useState<SetupSource>('webcam');
@@ -107,6 +126,8 @@ export default function App() {
   const [hasAudio, setHasAudio] = useState(true);
   const [cameras, setCameras] = useState<MediaDeviceInfo[]>([]);
   const [deviceId, setDeviceId] = useState<string>('');
+  // Some virtual-camera scenes contain horizontally mirrored pixels. The user must state that explicitly.
+  const [webcamMirrored, setWebcamMirrored] = useState(false);
   const [track, setTrack] = useState<TrackOutput | null>(null);
   const [stats, setStats] = useState<LoopStats | null>(null);
   const [delegate, setDelegate] = useState<Delegate | null>(null);
@@ -137,8 +158,18 @@ export default function App() {
   const [session, setSession] = useState<SessionState>('none');
   const [recovered, setRecovered] = useState(false);
   const [eventCount, setEventCount] = useState(0);
+  /** Key of the log entry open in the event review panel, or null when it is closed. */
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [building, setBuilding] = useState(false);
-  const [report, setReport] = useState<{ blob: Blob; filename: string; caseId: string } | null>(null);
+  const [report, setReport] = useState<{
+    blob: Blob;
+    filename: string;
+    caseId: string;
+    integrity: IntegrityBundle;
+    pdfSha256: string | null;
+    sidecar: string;
+    sidecarName: string;
+  } | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [confirmWipe, setConfirmWipe] = useState(false);
   const [reportError, setReportError] = useState<{ title: string; message: string } | null>(null);
@@ -242,11 +273,17 @@ export default function App() {
     };
   }, [screen, speechEnabled, setupSource]);
 
+  useEffect(() => {
+    applyTheme(theme, document.documentElement);
+    saveTheme(theme, window.localStorage);
+  }, [theme]);
+
   // Calibration finished (the tracker froze a baseline): move on to the dashboard.
   useEffect(() => {
     if (screen === 'calibration' && track?.baseline) {
       setScreen('dashboard');
       setAnnouncement('Calibration complete. Live dashboard.');
+      storeRef.current.logAudit('calibration_finished', 'Calibration finished. The baseline was measured.');
     }
   }, [screen, track?.baseline]);
 
@@ -464,6 +501,7 @@ export default function App() {
   const captureEvidence = useCallback(
     async (a: AlertEvent, out: TrackOutput, frameSource: FrameSource, origin: number) => {
       const tMs = a.tMs - origin;
+      storeRef.current.logAudit('alert', alertText(a.type, a.confidence, tMs));
       const label = ALERT_LABEL[a.type];
       // All three grabs below read the frame synchronously in this same tick, before any await,
       // so the photo, the close-up and the "during" crop all match the alert. Each one fails to null.
@@ -471,8 +509,9 @@ export default function App() {
         label,
         confidence: a.confidence,
         tMs,
+        frameMirrored: out.frameMirrored === true,
       }).catch(() => null);
-      const closing = captureEyeCloseup(frameSource, out.landmarks, out.sample).catch(() => null);
+      const closing = captureEyeCloseup(frameSource, out.landmarks, out.sample, out.frameMirrored === true).catch(() => null);
       const during = stripRef.current.during(frameSource, out.landmarks);
       let before: StripFrame[] = [];
       try {
@@ -518,7 +557,7 @@ export default function App() {
   );
 
   const start = useCallback(
-    async (source: SourceKind, camId?: string) => {
+    async (source: SourceKind, camId?: string, frameMirrored = webcamMirrored) => {
       const runId = ++runIdRef.current;
       firstRunRef.current = originRef.current === null;
       teardown();
@@ -545,8 +584,8 @@ export default function App() {
         setHasAudio(captured.hasAudio);
 
         const video = videoRef.current!;
-        video.srcObject = captured.stream;
-        await video.play();
+        const signal = await attachVideoStream(video, captured.stream, 5000, source === 'screen' ? 'SHARED VIDEO' : 'CAMERA');
+        if (import.meta.env.DEV) console.info('[capture] video signal ready', signal);
 
         unwatchRef.current = watchStreamEnd(captured.stream, () => {
           if (runId !== runIdRef.current) return;
@@ -559,8 +598,12 @@ export default function App() {
         });
 
         if (source === 'webcam') {
-          setCameras(await listCameras());
-          setDeviceId(captured.deviceId ?? '');
+          try {
+            setCameras(await listCameras());
+          } catch {
+            // The selected stream is already delivering frames; a later enumeration failure must not stop it.
+          }
+          setDeviceId(captured.deviceId ?? camId ?? '');
         }
 
         const faces = source === 'screen' ? 4 : 1;
@@ -589,11 +632,14 @@ export default function App() {
             monitoring: monitoringMeta,
           });
           setSession('active');
+          store.logAudit('session_started', `Session started (${SOURCE_LABEL[source]}, speech analysis ${speechEnabledRef.current ? 'on' : 'off'}).`);
         } else if (store.meta && !store.meta.source.includes(SOURCE_LABEL[source])) {
           await store.setMeta({ ...store.meta, source: `${store.meta.source}, ${SOURCE_LABEL[source]}` });
+          store.logAudit('source_switched', `Source switched to ${SOURCE_LABEL[source]}.`);
         }
         if (runId !== runIdRef.current) return;
 
+        trackerRef.current.setFrameMirrored(source === 'webcam' && frameMirrored);
         trackerRef.current.reset();
         engineRef.current.reset();
         lastTimelineRef.current = -Infinity;
@@ -604,6 +650,20 @@ export default function App() {
         const loopOpts: FrameLoopOptions = {
           video,
           onStats: setStats,
+          onFrameUnavailable: (t) => {
+            const tracker = trackerRef.current;
+            const es = engineRef.current.step({
+              nowMs: t,
+              samples: tracker.samples,
+              baseline: tracker.getBaseline(),
+              status: 'no-subject',
+            });
+            if (t - lastUiRef.current > 100) {
+              lastUiRef.current = t;
+              setEngineState(es);
+              setTrack((previous) => (previous ? { ...previous, status: 'no-subject', sample: null } : previous));
+            }
+          },
           process: (frame, t) => {
             checkQuality(frame, t);
             const bad = qualityRef.current.state !== 'ok';
@@ -680,7 +740,7 @@ export default function App() {
         setScreen(originRef.current !== null ? 'dashboard' : 'setup');
       }
     },
-    [teardown, startSpeech, captureEvidence, observe, checkQuality],
+    [teardown, startSpeech, captureEvidence, observe, checkQuality, webcamMirrored],
   );
 
   /** Pause analysis. The camera and the calibrated baseline are kept, so resuming needs no recalibration. */
@@ -692,6 +752,7 @@ export default function App() {
     resetQuality(); // the picture check restarts after Resume, and an open bad period is closed now
     setPaused(true);
     monRef.current.setPaused(true);
+    storeRef.current.logAudit('paused', 'Analysis paused. The camera stays on.');
     setAnnouncement('Analysis paused. The camera stays on.');
   }, [phase, paused, demoOn, stopSpeech, resetQuality]);
 
@@ -708,12 +769,14 @@ export default function App() {
     stopLoopRef.current = startFrameLoop(opts);
     setPaused(false);
     monRef.current.setPaused(false);
+    storeRef.current.logAudit('resumed', 'Analysis resumed.');
     setAnnouncement('Analysis resumed.');
   }, [paused, startSpeech]);
 
   /** Demo Mode: replay the scripted scenario through the real detectors, fusion and alert gate. */
   const startDemo = useCallback(async () => {
     stop();
+    setSelectedKey(null);
     setError(null);
     setReportError(null);
     firstRunRef.current = true;
@@ -730,6 +793,7 @@ export default function App() {
       degraded: ['Simulated data: no camera or microphone was used'],
       speech: 'demo',
     });
+    store.logAudit('session_started', 'Session started (simulated demo, speech analysis off).');
     setSession('active');
     setAlerts([]);
     setLines([]);
@@ -875,15 +939,44 @@ export default function App() {
       const { buildReport, newCaseId } = reportModule;
       const caseId = report?.caseId ?? meta?.monitoring?.sessionId ?? newCaseId();
       const cfg = getConfig();
+      store.logAudit('report_generated', `Report generated for case ${caseId}.`);
+      const generatedAt = Date.now();
+      const sourceName = meta?.source ?? 'Unknown';
+      const degraded = meta?.degraded ?? [];
+      const simulated = sourceName === DEMO_SOURCE;
+      const speechAnalysis =
+        simulated || degraded.some((d) => d.startsWith('Speech analysis off')) ? 'off' : recovered ? 'unknown' : speechEnabledRef.current ? 'on' : 'off';
+      const integrity = await buildIntegrity(
+        {
+          caseId,
+          events,
+          audit: store.audit,
+          startedAt: meta?.startedAt ?? generatedAt,
+          endedAt: generatedAt,
+          generatedAt,
+          durationMs,
+          source: sourceName,
+          simulated,
+          speechAnalysis,
+          baselineBlinkRatePerMin: meta?.baseline?.blinkRatePerMin ?? null,
+          baselineEyeContactRatio: meta?.baseline?.eyeContactRatio ?? null,
+          appVersion: APP_VERSION,
+          config: cfg,
+          degraded,
+          imageCap: MAX_STORED_IMAGES,
+        },
+        getDigest(),
+      );
       const built = buildReport(
         {
           caseId,
           startedAt: meta?.startedAt ?? Date.now(),
           durationMs,
-          source: meta?.source ?? 'Unknown',
+          source: sourceName,
           events,
           timeline: store.timeline,
-          degraded: meta?.degraded ?? [],
+          degraded,
+          integrity,
           cfg: {
             alertThreshold: cfg.alert.threshold,
             cooldownMs: cfg.alert.cooldownMs,
@@ -899,12 +992,17 @@ export default function App() {
         },
         { timelinePng, images, eyeImages, strips, incidentImages },
       );
-      setReport({ blob: built.blob, filename: `fovea-${caseId}.pdf`, caseId });
+      const filename = `fovea-${caseId}.pdf`;
+      const pdfSha256 = await sha256Hex(new Uint8Array(await built.blob.arrayBuffer()), getDigest());
+      const sidecar = sidecarText(buildSidecar(integrity, { filename, sha256: pdfSha256 }, generatedAt));
+      setReport({ blob: built.blob, filename, caseId, integrity, pdfSha256, sidecar, sidecarName: sidecarFilename(caseId) });
+      store.logAudit('report_previewed', 'Report preview opened.');
       setPreviewOpen(true);
       originRef.current = null;
       setSession('ended');
       setScreen('dashboard');
     } catch {
+      storeRef.current.logAudit('report_failed', 'The report could not be built.');
       setReportError({
         title: 'REPORT FAILED',
         message:
@@ -921,6 +1019,7 @@ export default function App() {
     async (resetChoices: boolean) => {
       stopDemoLoop();
       stop();
+      setSelectedKey(null);
       stripRef.current.clear();
       latestFrameRef.current = null;
       await storeRef.current.wipe();
@@ -944,6 +1043,7 @@ export default function App() {
       setSpeech({ status: 'idle' });
       if (resetChoices) {
         setSpeechEnabled(false);
+        setWebcamMirrored(false);
         setChecks(DEFAULT_CHECKS);
         setConsented(false);
         setSetupSource('webcam');
@@ -953,6 +1053,13 @@ export default function App() {
     [stop, stopDemoLoop],
   );
   const wipe = useCallback(() => resetSession(true), [resetSession]);
+
+  const openPreview = useCallback(() => {
+    storeRef.current.logAudit('report_previewed', 'Report preview opened.');
+    setPreviewOpen(true);
+  }, []);
+  // Stable so ReportPreview can retain focus correctly while this component rerenders.
+  const closePreview = useCallback(() => setPreviewOpen(false), []);
 
   const cancelCalibration = useCallback(() => {
     if (firstRunRef.current) {
@@ -977,7 +1084,7 @@ export default function App() {
     setCheckingCamera(true);
     setError(null);
     try {
-      setCameras(await requestCameraAccess());
+      setCameras(await requestCameraAccess(deviceId || undefined));
     } catch (e) {
       setError(e instanceof CaptureError ? e.message : 'CAMERA CHECK FAILED. Retry, or choose another source.');
     } finally {
@@ -1027,6 +1134,7 @@ export default function App() {
 
   const getSamples = useCallback(() => demoRef.current?.buffer ?? trackerRef.current.samples, []);
   const getPoints = useCallback(() => storeRef.current.timeline, []);
+  const sessionLog = useSessionLog(storeRef.current, monitoring.incidents);
   /** Session clock: wall time since the session began (matches event times and the report length). */
   const getElapsedMs = useCallback(
     () => (originRef.current !== null ? performance.now() - originRef.current : (storeRef.current.meta?.durationMs ?? 0)),
@@ -1089,6 +1197,9 @@ export default function App() {
       )}
       <div ref={contentRef} className="mx-auto flex min-h-full max-w-7xl flex-col gap-4 p-4">
       {crtOn && <CrtOverlay />}
+      <div className="relative z-10 flex justify-end">
+        <ThemeToggle theme={theme} onChange={setTheme} />
+      </div>
 
       {screen === 'landing' && (
         <LandingScreen
@@ -1120,6 +1231,8 @@ export default function App() {
           cameras={cameras}
           deviceId={deviceId}
           onDeviceChange={setDeviceId}
+          webcamMirrored={webcamMirrored}
+          onWebcamMirroredChange={setWebcamMirrored}
           cameraPermission={cameraPerm}
           micPermission={micPerm}
           checkingCamera={checkingCamera}
@@ -1200,7 +1313,7 @@ export default function App() {
 
             <span className="mx-1 hidden h-6 border-l border-phosphor-dim sm:inline-block" aria-hidden="true" />
 
-            <button className="btn" disabled={!report} onClick={() => setPreviewOpen(true)}>
+            <button className="btn" disabled={!report} onClick={openPreview}>
               Preview report
             </button>
             {!confirmWipe ? (
@@ -1283,6 +1396,22 @@ export default function App() {
                       </option>
                     ))}
                   </select>
+                </label>
+              )}
+              {kind === 'webcam' && (
+                <label className="flex items-center gap-1">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 accent-phosphor"
+                    checked={webcamMirrored}
+                    disabled={sourcesBlocked}
+                    onChange={(e) => {
+                      const mirrored = e.target.checked;
+                      setWebcamMirrored(mirrored);
+                      void start('webcam', deviceId || undefined, mirrored);
+                    }}
+                  />
+                  Source pixels mirrored
                 </label>
               )}
             </div>
@@ -1392,12 +1521,12 @@ export default function App() {
           {paused && (
             <div
               role="status"
-              className="absolute inset-0 flex items-center justify-center bg-void/70 font-display text-6xl tracking-widest text-amber"
+              className="absolute inset-0 flex items-center justify-center bg-scrim/80 font-display text-6xl tracking-widest text-overlay-warning"
             >
               PAUSED
             </div>
           )}
-          {phase === 'idle' && !demoOn && (
+          {phase === 'idle' && !demoOn && !error && (
             <p className="absolute inset-0 flex items-center justify-center text-center text-ink/80">
               NO SIGNAL. PRESS START OR CHOOSE A SOURCE.
             </p>
@@ -1420,7 +1549,13 @@ export default function App() {
         {isDash && (
           <div className="grid gap-4 sm:grid-cols-2 md:col-span-2 lg:col-span-5">
             <Gauge value={engineState?.smoothed ?? 0} band={engineState?.band ?? 'NORMAL'} calibrating={calibrating} />
-            <IrisScope sample={track?.sample ?? null} calibrating={calibrating} band={engineState?.band ?? 'NORMAL'} />
+            <IrisScope
+              sample={track?.sample ?? null}
+              calibrating={calibrating}
+              band={engineState?.band ?? 'NORMAL'}
+              frameMirrored={track?.frameMirrored === true}
+              trackingAvailable={!calibrating && track?.status === 'tracking' && quality === 'ok'}
+            />
             <div className="sm:col-span-2">
               <AlertBanner alerts={alerts} originMs={originRef.current ?? 0} />
             </div>
@@ -1429,12 +1564,29 @@ export default function App() {
 
         {isDash && (
           <div className="md:col-span-2 lg:col-span-12">
-            <EventTimeline getPoints={getPoints} events={storeRef.current.events} simulated={demoOn} />
+            <EventTimeline
+              getPoints={getPoints}
+              events={storeRef.current.events}
+              simulated={demoOn}
+              theme={theme}
+              onSelect={(id) => setSelectedKey(gazeKey(id))}
+            />
           </div>
         )}
         {isDash && (
+          <SessionReview
+            entries={sessionLog}
+            selectedKey={selectedKey}
+            onSelect={setSelectedKey}
+            meta={storeRef.current.meta}
+            simulated={demoOn}
+            onReview={monitoring.review}
+            onAnnounce={setAnnouncement}
+          />
+        )}
+        {isDash && (
           <div className="md:col-span-2 lg:col-span-6">
-            <EkgTrace getSamples={getSamples} />
+            <EkgTrace getSamples={getSamples} theme={theme} />
           </div>
         )}
         {isDash && (
@@ -1475,6 +1627,7 @@ export default function App() {
               beepOn={monitoring.beepOn}
               onBeepChange={monitoring.setBeepOn}
               onReview={monitoring.review}
+              onSelect={(i) => setSelectedKey(incidentKey(i))}
               notesMode={checks.notesMode}
               objectCheck={checks.objectCheck}
             />
@@ -1517,7 +1670,12 @@ export default function App() {
       <OutOfFrameBanner visible={monitoring.state.bannerVisible} warnings={monitoring.state.warnings} maxWarnings={monitoring.state.maxWarnings} />
 
       {previewOpen && report && (
-        <ReportPreview blob={report.blob} filename={report.filename} onClose={() => setPreviewOpen(false)} />
+        <ReportPreview
+          blob={report.blob}
+          filename={report.filename}
+          onClose={closePreview}
+          onDownload={() => storeRef.current.logAudit('report_downloaded', 'Report PDF downloaded.')}
+        />
       )}
 
       {/* Polite announcements for screen readers: band changes, pause and resume, calibration complete. */}

@@ -38,6 +38,13 @@ describe('dwell', () => {
     // A subject with a wide natural spread gets a wider on-screen range.
     expect(isOffScreen(16, 0, makeBaseline({ gazeSpreadH: 6 }))).toBe(false);
   });
+  it('keeps dwell continuous across a direct off-screen side switch but resets on a sampled center crossing', () => {
+    const left = stareSamples(0, 1000, 22);
+    const right = stareSamples(1000, 1000, -22);
+    expect(currentOffScreenMs([...left, ...right], B, CFG.offscreen)).toBeGreaterThan(1800);
+    const center = { ...right[0], t: 1000, ah: 0, av: 0 };
+    expect(currentOffScreenMs([...left, center, ...right.slice(1)], B, CFG.offscreen)).toBeLessThan(1100);
+  });
   it('measures continuous off-screen time and scales to 0..1', () => {
     const s = [...steadySamples(0, 2000), ...stareSamples(2000, 3000)];
     const ms = currentOffScreenMs(s, B, CFG.offscreen);

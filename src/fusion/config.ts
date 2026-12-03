@@ -19,9 +19,11 @@ export interface FusionConfig extends DetectorConfig {
   };
   /** Weights used to combine the four reading sub-signals into the reading score. */
   readingWeights: { rhythm: number; fixation: number; eyeContact: number; regularity: number };
-  /** EMA factor for the confidence needle, applied once per tick. */
+  /** EMA factor at one nominal tick; elapsed-time adjustment keeps wall-clock response stable. */
   smoothingAlpha: number;
   tickMs: number;
+  /** Maximum age of the newest gaze sample before live confidence becomes unavailable. */
+  maxSampleAgeMs: number;
   bands: { yellow: number; red: number };
   alert: {
     /** Smoothed confidence must be strictly above this. */
@@ -42,6 +44,7 @@ export const DEFAULT_CONFIG: FusionConfig = {
   readingWeights: { rhythm: 0.35, fixation: 0.25, eyeContact: 0.2, regularity: 0.2 },
   smoothingAlpha: 0.2,
   tickMs: 100,
+  maxSampleAgeMs: 300,
   bands: { yellow: 40, red: 70 },
   alert: { threshold: 75, minCategories: 2, cooldownMs: 10000, categoryActive: 0.3 },
   aiDetected: { readingThreshold: 0.55, sustainMs: 4000 },

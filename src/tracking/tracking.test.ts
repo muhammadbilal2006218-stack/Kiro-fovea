@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { LANDMARK_COUNT, LEFT_EYE, RIGHT_EYE, type EyeDef } from './landmarks';
-import { combinedGaze, eyeAspectRatio, headPose, irisPosition, type Pt } from './features';
+import { combinedGaze, eyeAspectRatio, headPose, irisPosition, normalizeHorizontal, type Pt } from './features';
 import { initBlink, stepBlink } from './blink';
 import { initSaccades, stepSaccade } from './saccades';
 import { accumulate, finalizeBaseline, initBaselineAcc, isComplete } from './baseline';
 import type { GazeSample } from '../detectors/types';
+import { classifyGaze } from '../evidence/gazeLog';
 
 /** Build a synthetic 478-point face with one eye laid out at a given openness and iris offset. */
 function makeFace(opts: { open: number; irisT?: number; irisDy?: number }): Pt[] {
@@ -83,10 +84,28 @@ describe('headPose', () => {
   it('recovers pitch about X', () => {
     expect(headPose(rotX(12)).pitch).toBeCloseTo(12, 3);
   });
-  it('combines head pose and iris offset', () => {
-    const g = combinedGaze({ x: 1, y: 0 }, { yaw: 10, pitch: 0 });
+  it('combines MediaPipe yaw and iris offset in image space', () => {
+    const g = combinedGaze({ x: 1, y: 0 }, { yaw: -10, pitch: 0 });
     expect(g.ah).toBeGreaterThan(10);
     expect(g.av).toBe(0);
+  });
+  it('reports physical left, center and right correctly for an unmirrored camera', () => {
+    // In an unmirrored frame, physical left is image-right: iris x positive and MediaPipe yaw negative.
+    const left = combinedGaze({ x: 0.1, y: 0 }, { yaw: -4, pitch: 0 });
+    const center = combinedGaze({ x: 0, y: 0 }, { yaw: 0, pitch: 0 });
+    const right = combinedGaze({ x: -0.1, y: 0 }, { yaw: 4, pitch: 0 });
+    expect(classifyGaze(left.ah, left.av, null)).toBe('left');
+    expect(classifyGaze(center.ah, center.av, null)).toBe('center');
+    expect(classifyGaze(right.ah, right.av, null)).toBe('right');
+  });
+  it('normalizes mirrored source pixels before reporting left, center and right', () => {
+    // Mirroring reverses both source-image iris displacement and MediaPipe yaw. Normalize once after combining.
+    const left = combinedGaze({ x: -0.1, y: 0 }, { yaw: 4, pitch: 0 });
+    const center = combinedGaze({ x: 0, y: 0 }, { yaw: 0, pitch: 0 });
+    const right = combinedGaze({ x: 0.1, y: 0 }, { yaw: -4, pitch: 0 });
+    expect(classifyGaze(normalizeHorizontal(left.ah, true), left.av, null)).toBe('left');
+    expect(classifyGaze(normalizeHorizontal(center.ah, true), center.av, null)).toBe('center');
+    expect(classifyGaze(normalizeHorizontal(right.ah, true), right.av, null)).toBe('right');
   });
 });
 

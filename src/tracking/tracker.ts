@@ -5,7 +5,7 @@ import { initLock, pickFace, type FaceBox, type LockState } from '../capture/fac
 import { accumulate, finalizeBaseline, initBaselineAcc, isComplete, progress, type BaselineAcc } from './baseline';
 import { initBlink, stepBlink, type BlinkState } from './blink';
 import { TRACKING_CONFIG as C } from './config';
-import { combinedGaze, eyeAspectRatio, headPose, irisPosition, type Pt } from './features';
+import { combinedGaze, eyeAspectRatio, headPose, irisPosition, normalizeHorizontal, type Pt } from './features';
 import { LEFT_EYE, RIGHT_EYE } from './landmarks';
 import { initSaccades, stepSaccade, type SaccadeState } from './saccades';
 
@@ -28,6 +28,8 @@ export interface TrackOutput {
   faceBoxes: FaceBox[];
   trackedIndex: number;
   locked: boolean;
+  /** True when source pixels were mirrored and horizontal values were normalized. */
+  frameMirrored?: boolean;
   baseline: Baseline | null;
   calibration: number;
   telemetry: Telemetry;
@@ -66,8 +68,14 @@ export class Tracker {
   private lastFaceT = 0;
   private offSince: number | null = null;
   private speechCadenceWpm: number | null = null;
+  /** True only when the source pixels themselves are horizontally flipped. */
+  private frameMirrored = false;
   /** Ring buffer of recent samples for detectors. */
   readonly samples: GazeSample[] = [];
+
+  setFrameMirrored(mirrored: boolean): void {
+    this.frameMirrored = mirrored;
+  }
 
   /** Request lock on the face nearest to a normalized click point (applied on the next frame). */
   requestLock(point: [number, number]): void {
@@ -88,7 +96,9 @@ export class Tracker {
   }
 
   reset(): void {
+    const frameMirrored = this.frameMirrored;
     Object.assign(this, new Tracker());
+    this.frameMirrored = frameMirrored;
     this.samples.length = 0;
   }
 
@@ -130,14 +140,18 @@ export class Tracker {
 
     const ir = irisPosition(lm, RIGHT_EYE, aspect);
     const il = irisPosition(lm, LEFT_EYE, aspect);
-    const iris = { x: (ir.x + il.x) / 2, y: (ir.y + il.y) / 2 };
-    const g = combinedGaze(iris, pose);
+    const sourceIris = { x: (ir.x + il.x) / 2, y: (ir.y + il.y) / 2 };
+    const sourceGaze = combinedGaze(sourceIris, pose);
+    // Normalize mirrored sources to the same unmirrored image convention used by detectors, evidence and reports.
+    const iris = { x: normalizeHorizontal(sourceIris.x, this.frameMirrored), y: sourceIris.y };
+    const headImageYaw = normalizeHorizontal(-pose.yaw, this.frameMirrored);
+    const g = { ah: normalizeHorizontal(sourceGaze.ah, this.frameMirrored), av: sourceGaze.av };
 
     const sample: GazeSample = {
       t,
       gx: iris.x,
       gy: iris.y,
-      yaw: pose.yaw,
+      yaw: headImageYaw,
       pitch: pose.pitch,
       ah: g.ah,
       av: g.av,
@@ -185,6 +199,7 @@ export class Tracker {
       faceBoxes,
       trackedIndex,
       locked: this.lock.center !== null,
+      frameMirrored: this.frameMirrored,
       baseline: this.baseline,
       calibration: this.baseline ? 1 : progress(this.acc, t),
       telemetry: {

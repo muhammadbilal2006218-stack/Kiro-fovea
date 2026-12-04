@@ -537,3 +537,11 @@ Screen reader and keyboard (NVDA with Chrome, or Narrator with Edge):
 - [ ] The panel's status text is not read out as it changes. Moving to it with the reading keys reads the current status, the counter and the incident list.
 - [ ] The incident list can be reached with Tab, and each "Reviewed, no concern" and the beep button can be used with Enter or Space. The timeline picture has a text alternative.
 - [ ] The Setup checkboxes and the candidate ID box can be reached and used from the keyboard, and the consent notice is read in order.
+
+
+## Stored-evidence record and report check
+
+- [ ] Generate a report and confirm the final page is headed SESSION EVIDENCE RECORD, after the Privacy page.
+- [ ] Confirm Report Preview contains Download PDF and Close, with no hash, audit-file or stored-evidence-check panel.
+- [ ] Download the PDF and confirm it opens, ends with the Session evidence record, and contains no raw detector/fusion configuration page.
+- [ ] Confirm the record explains that it is not proof, a signature or a legal chain of custody.

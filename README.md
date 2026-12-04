@@ -256,3 +256,8 @@ The manual steps that would verify each row are in [docs/VERIFICATION.md](docs/V
 ## License
 
 See [LICENSE](LICENSE).
+
+
+### Stored-evidence record
+
+When a report is generated, Fovea creates a SHA-256-based **Session evidence record** from the stored events, images and audit entries. The finished PDF hash and audit sidecar are still generated internally, but the report preview intentionally exposes only the PDF download. The evidence record can make later changes to stored records noticeable; it is not a digital signature, legal chain of custody, or proof of what a person did.

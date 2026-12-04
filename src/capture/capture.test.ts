@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { initGov, nextGov, GOV } from './fpsGovernor';
+import { startFrameLoop } from './frameLoop';
+import { inspectVideoSignal, mapError, startWebcam, waitForVideoSignal } from './sources';
 import { initLock, pickFace, LOCK_EXPIRY_MS, type FaceBox } from './faceSelect';
 
 describe('fpsGovernor', () => {
@@ -68,5 +70,77 @@ describe('faceSelect', () => {
     const expired = pickFace([big], locked, LOCK_EXPIRY_MS + 1);
     expect(expired.index).toBe(0);
     expect(expired.lock.center).toBeNull();
+  });
+});
+
+
+describe('camera startup diagnostics', () => {
+  it('distinguishes unavailable constraints, unreadable devices, aborted starts and denied permission', () => {
+    expect(mapError({ name: 'NotFoundError' }, 'webcam').code).toBe('no-device');
+    expect(mapError({ name: 'OverconstrainedError' }, 'webcam').code).toBe('constraints');
+    expect(mapError({ name: 'NotReadableError' }, 'webcam').code).toBe('unreadable');
+    expect(mapError({ name: 'AbortError' }, 'webcam').code).toBe('aborted');
+    expect(mapError({ name: 'NotAllowedError' }, 'webcam').code).toBe('denied');
+    expect(mapError({ name: 'NotReadableError' }, 'webcam').message).toContain('OBS Virtual Camera');
+  });
+
+  it('requests the selected virtual camera by exact device id', async () => {
+    const track = { getSettings: () => ({ deviceId: 'obs-device' }), stop: vi.fn() } as unknown as MediaStreamTrack;
+    const stream = { getVideoTracks: () => [track], getAudioTracks: () => [] } as unknown as MediaStream;
+    const getUserMedia = vi.fn(async () => stream);
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } });
+    await expect(startWebcam('obs-device')).resolves.toMatchObject({ deviceId: 'obs-device' });
+    expect(getUserMedia).toHaveBeenCalledWith({
+      video: { width: { ideal: 1280 }, height: { ideal: 720 }, deviceId: { exact: 'obs-device' } },
+      audio: false,
+    });
+    vi.unstubAllGlobals();
+  });
+
+  it('recognizes a live track with actual video dimensions', async () => {
+    const video = { readyState: 2, videoWidth: 1280, videoHeight: 720 } as HTMLVideoElement;
+    const track = { readyState: 'live', muted: false, enabled: true } as MediaStreamTrack;
+    expect(inspectVideoSignal(video, track)).toMatchObject({
+      trackReadyState: 'live', trackMuted: false, trackEnabled: true, videoReadyState: 2, width: 1280, height: 720,
+    });
+    await expect(waitForVideoSignal(video, track, 0)).resolves.toMatchObject({ width: 1280, height: 720 });
+  });
+
+  it('distinguishes an ended track, muted source and zero video dimensions', async () => {
+    const video = { readyState: 0, videoWidth: 0, videoHeight: 0 } as HTMLVideoElement;
+    const ended = { readyState: 'ended', muted: false, enabled: true } as MediaStreamTrack;
+    const muted = { readyState: 'live', muted: true, enabled: true } as MediaStreamTrack;
+    const dimensionless = { readyState: 'live', muted: false, enabled: true } as MediaStreamTrack;
+    await expect(waitForVideoSignal(video, ended, 0)).rejects.toMatchObject({ code: 'ended' });
+    await expect(waitForVideoSignal(video, muted, 0)).rejects.toMatchObject({ code: 'no-frames', message: expect.stringContaining('MUTED') });
+    await expect(waitForVideoSignal(video, dimensionless, 0)).rejects.toMatchObject({
+      code: 'no-frames', message: expect.stringContaining('0 x 0'),
+    });
+  });
+});
+
+describe('frame unavailability', () => {
+  it('notifies the confidence pipeline instead of preserving stale UI state', () => {
+    let frame: FrameRequestCallback | null = null;
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      frame = callback;
+      return 1;
+    });
+    vi.stubGlobal('cancelAnimationFrame', vi.fn());
+    vi.stubGlobal('document', { createElement: () => ({ getContext: () => ({}) }) });
+    const unavailable = vi.fn();
+    const process = vi.fn();
+    const stop = startFrameLoop({
+      video: { readyState: 0, videoWidth: 0, videoHeight: 0 } as HTMLVideoElement,
+      process,
+      onStats: vi.fn(),
+      onFrameUnavailable: unavailable,
+    });
+    expect(frame).not.toBeNull();
+    (frame as unknown as FrameRequestCallback)(100);
+    expect(unavailable).toHaveBeenCalledWith(100);
+    expect(process).not.toHaveBeenCalled();
+    stop();
+    vi.unstubAllGlobals();
   });
 });

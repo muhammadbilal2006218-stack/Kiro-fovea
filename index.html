@@ -4,6 +4,11 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Fovea | Real-Time Gaze Observation</title>
+    <script>
+      try {
+        if (localStorage.getItem('fovea-theme') === 'light') document.documentElement.dataset.theme = 'light';
+      } catch {}
+    </script>
   </head>
   <body class="bg-void text-ink font-mono">
     <div id="root"></div>

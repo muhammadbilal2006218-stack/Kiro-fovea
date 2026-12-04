@@ -4,7 +4,7 @@ import type { Category, GazeSample, SignalValues } from '../detectors/types';
 import { shouldSnapshot } from './alertGate';
 import { DEFAULT_CONFIG as CFG } from './config';
 import { Engine, ZERO_SIGNALS, type AlertEvent } from './engine';
-import { activeCategories, bandOf, ema, fuse, WEIGHTED_IDS } from './fuse';
+import { activeCategories, bandOf, elapsedEmaAlpha, ema, fuse, WEIGHTED_IDS } from './fuse';
 
 const sig = (over: Partial<SignalValues>): SignalValues => ({ ...ZERO_SIGNALS, ...over });
 const cats = (...c: Category[]) => new Set<Category>(c);
@@ -37,6 +37,33 @@ describe('ema and bands', () => {
   it('moves a fraction alpha toward the target', () => {
     expect(ema(0, 100, 0.2)).toBeCloseTo(20);
     expect(ema(50, 50, 0.2)).toBe(50);
+  });
+  it('adjusts EMA by elapsed time while preserving the 100 ms response', () => {
+    expect(elapsedEmaAlpha(0.2, 100, 100)).toBeCloseTo(0.2);
+    expect(elapsedEmaAlpha(0.2, 200, 100)).toBeCloseTo(0.36);
+    expect(ema(0, 100, elapsedEmaAlpha(0.2, 1000, 100))).toBeCloseTo(100 * (1 - 0.8 ** 10));
+  });
+  it('reaches responsive rise and decay targets without overshooting the raw confidence', () => {
+    const rise = (ms: number, target = 100) => ema(0, target, elapsedEmaAlpha(CFG.smoothingAlpha, ms, CFG.tickMs));
+    const decay = (ms: number) => ema(100, 0, elapsedEmaAlpha(CFG.smoothingAlpha, ms, CFG.tickMs));
+    expect(rise(300)).toBeGreaterThan(45); // visible initial response by 300 ms
+    expect(rise(800)).toBeGreaterThan(80); // mostly settled by 800 ms
+    expect(rise(1400)).toBeGreaterThan(95); // stable by 1.4 s
+    expect(decay(500)).toBeLessThan(40);
+    expect(rise(2000, 55)).toBeLessThanOrEqual(55); // smoothing never manufactures higher confidence
+  });
+  it('has the same wall-clock smoothing at 30 and 15 FPS cadences', () => {
+    const evolve = (stepMs: number, totalMs: number) => {
+      let value = 0;
+      let elapsed = 0;
+      while (elapsed < totalMs) {
+        const dt = Math.min(stepMs, totalMs - elapsed);
+        value = ema(value, 100, elapsedEmaAlpha(CFG.smoothingAlpha, dt, CFG.tickMs));
+        elapsed += dt;
+      }
+      return value;
+    };
+    expect(evolve(1000 / 30, 1000)).toBeCloseTo(evolve(1000 / 15, 1000), 8);
   });
   it('uses the documented band edges', () => {
     expect(bandOf(0, CFG)).toBe('NORMAL');
@@ -147,6 +174,41 @@ describe('engine scenarios', () => {
       { at: 3000, text: 'I have 8 years of experience with Python.' },
     ]);
     expect(r.alerts).toHaveLength(0);
+  });
+
+  it('drops stale confidence after missing frames and recovers from a fresh sample', () => {
+    const engine = new Engine(() => CFG);
+    const baseline = makeBaseline();
+    const first = steadySamples(0, 100)[0];
+    engine.force('AI_DETECTED', 0);
+    let state = engine.step({ nowMs: 0, samples: [first], baseline, status: 'tracking' });
+    for (let t = 100; t <= 300; t += 100) {
+      state = engine.step({ nowMs: t, samples: [{ ...first, t }], baseline, status: 'tracking' });
+    }
+    expect(state.smoothed).toBeGreaterThan(0);
+
+    // The tracker may still report "tracking" briefly, but an old newest sample must not remain live.
+    state = engine.step({ nowMs: 700, samples: [{ ...first, t: 300 }], baseline, status: 'tracking' });
+    expect(state.active).toBe(false);
+    expect(state.raw).toBe(0);
+    const afterLoss = state.smoothed;
+    state = engine.step({ nowMs: 1200, samples: [{ ...first, t: 300 }], baseline, status: 'tracking' });
+    expect(state.smoothed).toBeLessThan(afterLoss);
+
+    state = engine.step({ nowMs: 1300, samples: [{ ...first, t: 1300 }], baseline, status: 'tracking' });
+    expect(state.active).toBe(true);
+  });
+
+  it('reduces confidence immediately when tracking quality becomes unavailable', () => {
+    const engine = new Engine(() => CFG);
+    const baseline = makeBaseline();
+    const sample = steadySamples(0, 100)[0];
+    engine.force('AI_DETECTED', 0);
+    const live = engine.step({ nowMs: 0, samples: [sample], baseline, status: 'tracking' });
+    const unavailable = engine.step({ nowMs: 100, samples: [sample], baseline, status: 'no-subject' });
+    expect(unavailable.active).toBe(false);
+    expect(unavailable.raw).toBe(0);
+    expect(unavailable.smoothed).toBeLessThan(live.smoothed);
   });
 
   it('does not alert during calibration or with no subject', () => {

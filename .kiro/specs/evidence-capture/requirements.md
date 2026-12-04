@@ -23,3 +23,10 @@
 16. THE system SHALL log gaze angles (session time, `ah`, `av`) at about 5 Hz after calibration, keep at most 4 hours of them, persist them in IndexedDB like the timeline, and store the calibration baseline with the session metadata so the report can compare eye-contact ratios.
 17. "Wipe session data" SHALL clear the eye close-ups, the strips and the gaze log from memory and from IndexedDB.
 18. THE system SHALL NOT change any detector, fusion or tracking threshold for this feature.
+
+## Stored-evidence record
+
+19. THE system SHALL maintain an append-only audit record of session lifecycle, alerts, stored or capped evidence and report actions, persisted on this device with the session.
+20. THE system SHALL build a SHA-256-based stored-evidence record from events, images and audit entries when a report is generated. It SHALL state that this is not proof, a signature or a legal chain of custody.
+21. THE system SHALL provide a later check that compares stored events and audit entries with that record, and SHALL clearly state when hashing is unavailable.
+22. Wipe session data SHALL remove audit entries and stored-evidence records together with events, gaze data and incidents.

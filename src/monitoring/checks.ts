@@ -52,7 +52,9 @@ export function cameraIssueFor(e: unknown): CameraIssueKind | null {
   const code = (e as { code?: unknown } | null)?.code;
   if (typeof code === 'string') {
     if (code === 'denied') return 'permission_denied';
-    if (code === 'no-device' || code === 'ended') return 'camera_disconnected';
+    if (code === 'no-device' || code === 'constraints' || code === 'unreadable' || code === 'aborted' || code === 'no-frames' || code === 'ended') {
+      return 'camera_disconnected';
+    }
     return null;
   }
   return 'model_load_failed';

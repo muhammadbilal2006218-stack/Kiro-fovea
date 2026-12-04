@@ -38,3 +38,10 @@ A session with no events still has the cover, summary, gaze summary, timeline, m
 - No service worker is used. The chunk is held in memory once loaded. A page reload while offline would need the browser cache or the network again.
 - Object URLs are revoked when the preview closes.
 - Event photos are annotated at capture time and stored as JPEG Blobs. The app converts them to data URLs before it calls the report builder.
+## Integrity page (added)
+- The page order is now: cover, observation summary, gaze summary, timeline, one page per event, optional monitoring incidents, methodology, privacy, Session evidence record. The record is the final legitimate page; raw detector and fusion configuration is not printed.
+- On the Session evidence record page the record hash, the "check later" note and hedge come first. The audit summary and event hash-chain links follow.
+- `ReportData.integrity` carries the bundle built before the PDF. `buildReport.ts` never hashes anything itself, so it stays synchronous and testable.
+- The PDF hash and audit sidecar are computed in `App.tsx` after `buildReport` returns. Report Preview intentionally exposes only PDF preview, PDF download and Close.
+- If hashing is not available, the Session evidence record says "hash unavailable in this browser"; the PDF still builds.
+- This is a tamper-evident record on this device. It is not a signature.

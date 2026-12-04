@@ -14,6 +14,8 @@ export interface StampInfo {
   confidence: number;
   /** Milliseconds since session start. */
   tMs: number;
+  /** True when sample horizontal values were normalized from mirrored source pixels. */
+  frameMirrored?: boolean;
 }
 
 const MAX_WIDTH = 640;
@@ -29,7 +31,7 @@ export function formatClock(ms: number): string {
   return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
 }
 
-function drawEye(ctx: CanvasRenderingContext2D, lm: Pt[], eye: EyeDef, w: number, h: number, sample: GazeSample) {
+function drawEye(ctx: CanvasRenderingContext2D, lm: Pt[], eye: EyeDef, w: number, h: number, sample: GazeSample, frameMirrored: boolean) {
   const c = lm[eye.iris];
   const cx = c.x * w;
   const cy = c.y * h;
@@ -45,7 +47,8 @@ function drawEye(ctx: CanvasRenderingContext2D, lm: Pt[], eye: EyeDef, w: number
 
   // Gaze vector: direction of the combined gaze angle, length grows with the angle.
   const k = Math.min(w, h) * 0.01;
-  const vx = sample.ah * k;
+  const sourceAh = frameMirrored ? -sample.ah : sample.ah;
+  const vx = sourceAh * k;
   const vy = sample.av * k;
   const len = Math.hypot(vx, vy);
   if (len > 2) {
@@ -92,8 +95,8 @@ export async function annotateFrame(
 
   ctx.drawImage(video, 0, 0, w, h);
   if (landmarks && sample) {
-    drawEye(ctx, landmarks, RIGHT_EYE, w, h, sample);
-    drawEye(ctx, landmarks, LEFT_EYE, w, h, sample);
+    drawEye(ctx, landmarks, RIGHT_EYE, w, h, sample, stamp.frameMirrored === true);
+    drawEye(ctx, landmarks, LEFT_EYE, w, h, sample, stamp.frameMirrored === true);
   }
 
   ctx.fillStyle = colors.void;

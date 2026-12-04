@@ -20,6 +20,8 @@ interface Props {
   cameras: MediaDeviceInfo[];
   deviceId: string;
   onDeviceChange: (id: string) => void;
+  sourceMirrored?: boolean;
+  onSourceMirroredChange?: (mirrored: boolean) => void;
   cameraPermission: PermState;
   micPermission: PermState;
   checkingCamera: boolean;
@@ -149,7 +151,10 @@ export function SetupScreen(p: Props) {
               <p role="status" className={cam.tone}>
                 {cam.text}
               </p>
-              <p className="text-xs text-ink/80">Checking asks the browser for camera access now and then releases the camera. Camera names appear after access is granted.</p>
+              <p className="text-xs text-ink/80">
+                Checking opens the selected camera, waits for a real video frame, then releases it. Camera names appear
+                after access is granted. Start OBS Virtual Camera before checking it.
+              </p>
             </div>
           )}
           {p.source === 'screen' && (
@@ -158,6 +163,20 @@ export function SetupScreen(p: Props) {
               only if speech analysis is ticked, and even then it does not analyze it: speech analysis hears the
               microphone only. Sharing a window never includes audio.
             </p>
+          )}
+          {(p.source === 'webcam' || p.source === 'screen') && (
+            <label className="mt-2 flex cursor-pointer items-start gap-2 text-xs">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 accent-phosphor"
+                checked={p.sourceMirrored === true}
+                onChange={(e) => p.onSourceMirroredChange?.(e.target.checked)}
+              />
+              <span>
+                Source pixels are mirrored (in Fovea&apos;s live video, my physical left hand appears on the left).
+                Leave this off when the hand appears on the right. A shared self-view tile may be mirrored.
+              </span>
+            </label>
           )}
           {demo && (
             <p role="note" className="border border-amber px-2 py-1 text-amber">

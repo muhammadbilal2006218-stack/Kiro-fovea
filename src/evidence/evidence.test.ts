@@ -5,6 +5,7 @@ import { emptyContributions } from '../fusion/fuse';
 import { buildReport, DISCLAIMER, qualityLine, qualityTotals, type ReportData } from '../report/buildReport';
 import { imagesToDrop } from './cap';
 import { alertWhy, explain, REASON_ACTIVE, readingRhythmActive } from './explain';
+import { unhashedIntegrity } from './integrity';
 import { ALERT_WHY, ALERT_WHY_HELD_AWAY } from './labels';
 import type { EvidenceEvent } from './types';
 
@@ -62,6 +63,14 @@ describe('explain', () => {
 const PIXEL =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
+function reportIntegrity(events: EvidenceEvent[]) {
+  return unhashedIntegrity({
+    caseId: 'FOV-20250101-ABC123', events, audit: [], startedAt: 0, endedAt: 90000, generatedAt: 90000,
+    durationMs: 90000, source: 'Local webcam', simulated: false, speechAnalysis: 'off',
+    baselineBlinkRatePerMin: null, baselineEyeContactRatio: null, appVersion: '0.0.0-test', config: {}, degraded: [], imageCap: 50,
+  });
+}
+
 function sampleEvent(id: string, type: 'AI_DETECTED' | 'FALSE', tMs: number, confidence: number): EvidenceEvent {
   const signals = { ...ZERO_SIGNALS, rhythm: 1, fixation: 0.8, contradiction: type === 'FALSE' ? 1 : 0 };
   const contradiction = type === 'FALSE' ? { earlier: 'I have 5 years of Python.', later: 'I have 8 years of Python.' } : null;
@@ -92,6 +101,7 @@ describe('PDF report', () => {
     timeline: Array.from({ length: 91 }, (_, i) => ({ tMs: i * 1000, confidence: i > 40 && i < 50 ? 80 : 20 })),
     degraded: ['No transcript (visual signals only)'],
     cfg: { alertThreshold: 75, cooldownMs: 10000, alpha: 0.2, aiSustainMs: 4000 },
+    integrity: reportIntegrity(events),
   };
 
   async function text(blob: Blob): Promise<string> {
@@ -100,8 +110,8 @@ describe('PDF report', () => {
 
   it('is a PDF with cover, observation summary, timeline, one page per event, and methodology', async () => {
     const { blob, pages } = buildReport(data, { timelinePng: PIXEL, images: { 'ev-1': PIXEL, 'ev-2': PIXEL } });
-    // cover, observation summary, gaze summary, timeline, one page per event, methodology, privacy
-    expect(pages).toBe(4 + events.length + 2);
+    // cover, observation summary, gaze summary, timeline, one page per event, methodology, privacy, evidence record
+    expect(pages).toBe(4 + events.length + 3);
     const raw = await text(blob);
     expect(raw.startsWith('%PDF')).toBe(true);
     expect(raw).toContain('FOV-20250101-ABC123');
@@ -155,7 +165,7 @@ describe('PDF report', () => {
 
   it('still builds a complete report with no events', async () => {
     const { blob, pages } = buildReport({ ...data, events: [], degraded: [] }, { timelinePng: PIXEL, images: {} });
-    expect(pages).toBe(6);
+    expect(pages).toBe(7);
     expect(await text(blob)).toContain('No events were flagged in this session.');
   });
 
@@ -203,6 +213,7 @@ describe('PDF eye evidence', () => {
     timeline: Array.from({ length: 61 }, (_, i) => ({ tMs: i * 1000, confidence: 20 })),
     degraded: [],
     cfg: { alertThreshold: 75, cooldownMs: 10000, alpha: 0.2, aiSustainMs: 4000 },
+    integrity: reportIntegrity(events),
     gaze,
     baseline,
   };
@@ -234,7 +245,7 @@ describe('PDF eye evidence', () => {
 
   it('adds the gaze summary page after the observation summary, with direction, away time and eye contact', async () => {
     const { blob, pages } = buildReport(data, assets);
-    expect(pages).toBe(4 + events.length + 2);
+    expect(pages).toBe(4 + events.length + 3);
     const raw = await text(blob);
     expect(raw.indexOf('SESSION OBSERVATION SUMMARY')).toBeLessThan(raw.indexOf('GAZE SUMMARY'));
     expect(raw.indexOf('GAZE SUMMARY')).toBeLessThan(raw.indexOf('SESSION TIMELINE'));
@@ -285,7 +296,7 @@ describe('PDF eye evidence', () => {
   it('builds a close-up page without a strip and without a full photo', async () => {
     const { blob, pages } = buildReport(data, { timelinePng: PIXEL, images: {}, eyeImages: { 'ev-1': PIXEL } });
     const raw = await text(blob);
-    expect(pages).toBe(4 + events.length + 2);
+    expect(pages).toBe(4 + events.length + 3);
     expect(raw).toContain('EYE REGION AT THE FLAGGED MOMENT');
     expect(raw).toContain('Annotated photo not available for this event');
     expect(raw).not.toContain('BEFORE / DURING / AFTER');
@@ -309,6 +320,7 @@ describe('PDF wording, cover and privacy', () => {
     timeline: Array.from({ length: 91 }, (_, i) => ({ tMs: i * 1000, confidence: 20 })),
     degraded: [],
     cfg: { alertThreshold: 75, cooldownMs: 10000, alpha: 0.2, aiSustainMs: 4000 },
+    integrity: reportIntegrity(events),
   };
   const text = async (d: ReportData) => {
     const { blob } = buildReport(d, { timelinePng: PIXEL, images: {} });
@@ -392,6 +404,7 @@ describe('PDF video quality line', () => {
     timeline: Array.from({ length: 91 }, (_, i) => ({ tMs: i * 1000, confidence: 20 })),
     degraded: [],
     cfg: { alertThreshold: 75, cooldownMs: 10000, alpha: 0.2, aiSustainMs: 4000 },
+    integrity: reportIntegrity([]),
   };
   const text = async (d: ReportData) => {
     const { blob, pages } = buildReport(d, { timelinePng: PIXEL, images: {} });
@@ -498,6 +511,7 @@ describe('PDF: reasons without a reading rhythm, the Elevated band and the priva
     timeline: Array.from({ length: 91 }, (_, i) => ({ tMs: i * 1000, confidence: i < 30 ? 20 : i < 60 ? 55 : 80 })),
     degraded: [],
     cfg: { alertThreshold: 75, cooldownMs: 10000, alpha: 0.2, aiSustainMs: 4000 },
+    integrity: reportIntegrity([]),
     speech: 'not-enabled',
   };
   const raw = async (d: ReportData, assets: Parameters<typeof buildReport>[1] = { timelinePng: PIXEL, images: {} }) =>

@@ -239,6 +239,14 @@ describe('Setup: interview checks and the consent notice', () => {
     expect(h).not.toContain('What is saved on this device');
   });
 
+  it('explains mirrored source pixels with an unambiguous left-hand check', () => {
+    const h = decode(setup());
+    expect(h).toContain("Source pixels are mirrored (in Fovea's live video, my physical left hand appears on the left)");
+    expect(h).toContain('Leave this off when the hand appears on the right');
+    expect(h).toContain('Start OBS Virtual Camera before checking it');
+    expect(decode(setup(DEFAULT_CHECKS, 'screen'))).toContain('A shared self-view tile may be mirrored');
+  });
+
   it('says the checks are not used in demo mode', () => {
     const h = setup(DEFAULT_CHECKS, 'demo');
     expect(h).toContain('Not used in demo mode.');
@@ -251,6 +259,13 @@ describe('App wiring', () => {
     expect(appSource).toContain('useInterviewMonitoring({');
     expect(appSource).toContain('monRef.current.reset();');
     expect(appSource).toContain('monRef.current.closeOpen();');
+  });
+
+  it('uses the selected device and applies explicit mirroring to webcam or shared-video sources', () => {
+    expect(appSource).toContain('requestCameraAccess(deviceId || undefined)');
+    expect(appSource).toContain('}, [deviceId]);');
+    expect(appSource).toContain('trackerRef.current.setFrameMirrored(frameMirrored);');
+    expect(appSource).not.toContain("source === 'webcam' && frameMirrored");
   });
 
   it('keeps the feed inside a try block, so a monitoring fault cannot stop tracking', () => {

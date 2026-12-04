@@ -39,9 +39,9 @@ A session with no events still has the cover, summary, gaze summary, timeline, m
 - Object URLs are revoked when the preview closes.
 - Event photos are annotated at capture time and stored as JPEG Blobs. The app converts them to data URLs before it calls the report builder.
 ## Integrity page (added)
-- The page order is now: cover, summary, timeline, one page per event, methodology, integrity record. A session with no events has five pages. The integrity page can run onto a second page when the fusion config list is long ("CONTINUED"), so page-count tests allow two or three extra pages after the events.
-- On the integrity page the record hash, the "check later" note and the hedge come first. The chain links follow, and the fusion config list (path=value) comes last.
+- The page order is now: cover, observation summary, gaze summary, timeline, one page per event, optional monitoring incidents, methodology, privacy, Session evidence record. The record is the final legitimate page; raw detector and fusion configuration is not printed.
+- On the Session evidence record page the record hash, the "check later" note and hedge come first. The audit summary and event hash-chain links follow.
 - `ReportData.integrity` carries the bundle built before the PDF. `buildReport.ts` never hashes anything itself, so it stays synchronous and testable.
-- The PDF hash is computed in `App.tsx` after `buildReport` returns, from the blob bytes. The preview shows it, plus the session record hash, a copy button, a "Re-check stored evidence" button and a "Download audit file" link.
-- If hashing is not available, the page and the preview say "hash unavailable in this browser".
+- The PDF hash and audit sidecar are computed in `App.tsx` after `buildReport` returns. Report Preview intentionally exposes only PDF preview, PDF download and Close.
+- If hashing is not available, the Session evidence record says "hash unavailable in this browser"; the PDF still builds.
 - This is a tamper-evident record on this device. It is not a signature.

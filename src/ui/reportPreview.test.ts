@@ -118,10 +118,21 @@ describe('how the app uses it', () => {
     expect(storeSource).toContain("logAudit('evidence_dropped'");
   });
 
-  it('wipes audit entries with the rest of the session', () => {
+  it('waits for active evidence encodes before reporting or wiping', () => {
+    expect(appSource).toContain('pendingEvidenceRef.current.add(pending)');
+    expect(appSource).toContain('await waitForEvidence(); // include every alert already being encoded');
+    expect(appSource.indexOf('await waitForEvidence(); // include every alert already being encoded')).toBeLessThan(
+      appSource.indexOf('const events = [...store.events]'),
+    );
+  });
+
+  it('wipes audit entries with the rest of the session and reports persistent deletion failures', () => {
     expect(storeSource).toContain("this.db.transaction(['events', 'timeline', 'gaze', 'meta', 'incidents', 'audit'], 'readwrite')");
     expect(storeSource).toContain("tx.objectStore('audit').clear();");
+    expect(storeSource).toContain('await doneStrict(tx);');
+    expect(storeSource).toMatch(/await doneStrict\(tx\);\r?\n\s*}\r?\n\s*this\.events = \[\];/);
     expect(storeSource).toContain('this.auditLog.clear();');
+    expect(appSource).toContain('WIPE FAILED. Stored data could not be removed');
     expect(appSource).toContain('await storeRef.current.wipe();');
     expect(appSource).toContain('setReport(null);');
   });

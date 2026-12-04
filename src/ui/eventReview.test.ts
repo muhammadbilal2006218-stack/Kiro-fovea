@@ -8,6 +8,7 @@ import { EventReviewView, pictureBox } from './EventReviewPanel';
 import { buildReviewModel } from './eventReview';
 import { buildImagePlan } from './reviewImages';
 import { SessionReview, closeFocusTargetId, selectionAnnouncement } from './SessionReview';
+import sessionReviewSource from './SessionReview.tsx?raw';
 import { TimelineView } from './SessionTimeline';
 import {
   buildSessionLog,
@@ -176,6 +177,9 @@ describe('session review', () => {
     const b = render(log[3].key);
     expect(a).toContain('Event review');
     expect(a).not.toEqual(b);
+  });
+  it('moves focus into the review panel when a selection opens', () => {
+    expect(sessionReviewSource).toContain("querySelector<HTMLElement>('[aria-label=\"Close event review\"]')?.focus()");
   });
   it('announces a selection neutrally', () => {
     expect(selectionAnnouncement(log[0], 0, 4)).toMatch(/1 of 4/);

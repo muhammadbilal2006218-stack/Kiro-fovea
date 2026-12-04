@@ -49,6 +49,14 @@ function done(tx: IDBTransaction): Promise<void> {
   });
 }
 
+function doneStrict(tx: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('IndexedDB transaction failed'));
+    tx.onabort = () => reject(tx.error ?? new Error('IndexedDB transaction was aborted'));
+  });
+}
+
 /**
  * Session data held in memory and mirrored to IndexedDB (same origin, on this device only).
  * If IndexedDB is unavailable it silently keeps working in memory. Nothing is sent anywhere.
@@ -255,8 +263,18 @@ one clears it. */
     }
   }
 
-  /** Remove everything from memory and from IndexedDB. */
+  /** Remove everything from IndexedDB first, then clear memory only after persistent deletion succeeds. */
   async wipe(): Promise<void> {
+    if (this.db) {
+      const tx = this.db.transaction(['events', 'timeline', 'gaze', 'meta', 'incidents', 'audit'], 'readwrite');
+      tx.objectStore('events').clear();
+      tx.objectStore('incidents').clear();
+      tx.objectStore('audit').clear();
+      tx.objectStore('timeline').clear();
+      tx.objectStore('gaze').clear();
+      tx.objectStore('meta').clear();
+      await doneStrict(tx);
+    }
     this.events = [];
     this.timeline = [];
     this.gaze = [];
@@ -265,19 +283,6 @@ one clears it. */
     this.pendingTimeline = [];
     this.pendingGaze = [];
     this.auditLog.clear();
-    if (!this.db) return;
-    try {
-      const tx = this.db.transaction(['events', 'timeline', 'gaze', 'meta', 'incidents', 'audit'], 'readwrite');
-      tx.objectStore('events').clear();
-      tx.objectStore('incidents').clear();
-      tx.objectStore('audit').clear();
-      tx.objectStore('timeline').clear();
-      tx.objectStore('gaze').clear();
-      tx.objectStore('meta').clear();
-      await done(tx);
-    } catch {
-      /* nothing else to clear */
-    }
   }
 
   private async remove(name: 'audit', key: number): Promise<void> {

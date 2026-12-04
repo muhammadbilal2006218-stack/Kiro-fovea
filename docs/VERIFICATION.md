@@ -542,7 +542,6 @@ Screen reader and keyboard (NVDA with Chrome, or Narrator with Edge):
 ## Stored-evidence record and report check
 
 - [ ] Generate a report and confirm the final page is headed SESSION EVIDENCE RECORD, after the Privacy page.
-- [ ] Confirm the preview's Stored-evidence check displays a PDF SHA-256 and session record hash, plus an audit-file download.
-- [ ] Download the PDF and audit file. Confirm the displayed PDF hash matches `certutil -hashfile <pdf> SHA256` on Windows.
-- [ ] Use Check stored evidence before and after a deliberate IndexedDB edit in a test profile. Record the result and restore the test profile afterward.
+- [ ] Confirm Report Preview contains Download PDF and Close, with no hash, audit-file or stored-evidence-check panel.
+- [ ] Download the PDF and confirm it opens, ends with the Session evidence record, and contains no raw detector/fusion configuration page.
 - [ ] Confirm the record explains that it is not proof, a signature or a legal chain of custody.

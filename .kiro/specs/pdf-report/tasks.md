@@ -16,4 +16,4 @@
 - [x] 14. Event pages: close-up beside the full photo with a caption, the before / during / after strip, the eye-image privacy note, hedged wording, and PDF text tests (req 17, 18).
 - [ ] 15. Read a real generated PDF with eye images in a browser: check the close-up and caption layout, the strip size, the scatter plot, and that no page overflows. Node tests check text only. See docs/VERIFICATION.md section 12.
 
-- [x] 16. Final Session evidence record page, SHA-256 sidecar and stored-data check, while retaining gaze, eye-evidence, monitoring and privacy pages (req 24, 25).
+- [x] 16. Final Session evidence record page and internal SHA-256 sidecar generation, while retaining gaze, eye-evidence, monitoring and privacy pages and omitting raw detector configuration from the PDF (req 24, 25).

@@ -61,8 +61,9 @@ export function SessionReview(p: SessionReviewProps) {
   );
 
   useEffect(() => {
-    if (selected && panelRef.current && typeof panelRef.current.scrollIntoView === 'function') {
-      panelRef.current.scrollIntoView({ block: 'nearest' });
+    if (selected && panelRef.current) {
+      panelRef.current.querySelector<HTMLElement>('[aria-label="Close event review"]')?.focus();
+      if (typeof panelRef.current.scrollIntoView === 'function') panelRef.current.scrollIntoView({ block: 'nearest' });
     }
   }, [selected?.key]);
 

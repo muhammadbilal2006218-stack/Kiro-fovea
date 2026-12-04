@@ -127,7 +127,7 @@ export default function App() {
   const [cameras, setCameras] = useState<MediaDeviceInfo[]>([]);
   const [deviceId, setDeviceId] = useState<string>('');
   // Some virtual-camera scenes contain horizontally mirrored pixels. The user must state that explicitly.
-  const [webcamMirrored, setWebcamMirrored] = useState(false);
+  const [sourceMirrored, setSourceMirrored] = useState(false);
   const [track, setTrack] = useState<TrackOutput | null>(null);
   const [stats, setStats] = useState<LoopStats | null>(null);
   const [delegate, setDelegate] = useState<Delegate | null>(null);
@@ -198,6 +198,8 @@ export default function App() {
   /** Short in-memory ring of tiny eye crops for the before / during / after strip. Never persisted. */
   const stripRef = useRef(new StripRing());
   const latestFrameRef = useRef<LatestFrame | null>(null);
+  /** Evidence encodes asynchronously; report generation and wipe await every active capture. */
+  const pendingEvidenceRef = useRef(new Set<Promise<void>>());
   /** Debounced picture-quality state. Read inside the frame loop, so it lives in a ref. */
   const qualityRef = useRef(new QualityTracker());
   const lastQualityRef = useRef(-Infinity);
@@ -556,8 +558,24 @@ export default function App() {
     [],
   );
 
+  const queueEvidence = useCallback(
+    (alert: AlertEvent, out: TrackOutput, frameSource: FrameSource, origin: number) => {
+      const pending = captureEvidence(alert, out, frameSource, origin);
+      pendingEvidenceRef.current.add(pending);
+      void pending.then(
+        () => pendingEvidenceRef.current.delete(pending),
+        () => pendingEvidenceRef.current.delete(pending),
+      );
+    },
+    [captureEvidence],
+  );
+
+  const waitForEvidence = useCallback(async () => {
+    await Promise.allSettled([...pendingEvidenceRef.current]);
+  }, []);
+
   const start = useCallback(
-    async (source: SourceKind, camId?: string, frameMirrored = webcamMirrored) => {
+    async (source: SourceKind, camId?: string, frameMirrored = sourceMirrored) => {
       const runId = ++runIdRef.current;
       firstRunRef.current = originRef.current === null;
       teardown();
@@ -639,7 +657,7 @@ export default function App() {
         }
         if (runId !== runIdRef.current) return;
 
-        trackerRef.current.setFrameMirrored(source === 'webcam' && frameMirrored);
+        trackerRef.current.setFrameMirrored(frameMirrored);
         trackerRef.current.reset();
         engineRef.current.reset();
         lastTimelineRef.current = -Infinity;
@@ -705,7 +723,7 @@ export default function App() {
             if (es.alert && !bad) {
               const a = es.alert;
               setAlerts((prev) => [...prev, a]);
-              void captureEvidence(a, out, video, origin);
+              queueEvidence(a, out, video, origin);
             }
             // The timeline stays gap-free: during a bad period (after calibration) it keeps a point per second.
             if ((es.active || (bad && !!out.baseline)) && t - lastTimelineRef.current >= 1000) {
@@ -740,7 +758,7 @@ export default function App() {
         setScreen(originRef.current !== null ? 'dashboard' : 'setup');
       }
     },
-    [teardown, startSpeech, captureEvidence, observe, checkQuality, webcamMirrored],
+    [teardown, startSpeech, queueEvidence, observe, checkQuality, sourceMirrored],
   );
 
   /** Pause analysis. The camera and the calibrated baseline are kept, so resuming needs no recalibration. */
@@ -829,7 +847,7 @@ export default function App() {
         if (face) observe(r.track, face, r.t, base);
         for (const a of r.alerts) {
           setAlerts((prev) => [...prev, a]);
-          if (face) void captureEvidence(a, r.track, face, base);
+          if (face) queueEvidence(a, r.track, face, base);
         }
         if (r.engine.active && r.t - lastTimelineRef.current >= 1000) {
           lastTimelineRef.current = r.t;
@@ -851,7 +869,7 @@ export default function App() {
       }
     };
     demoRafRef.current = requestAnimationFrame(tick);
-  }, [stop, captureEvidence, observe]);
+  }, [stop, queueEvidence, observe]);
 
   // Record degraded modes so the report can list them.
   useEffect(() => {
@@ -896,7 +914,7 @@ export default function App() {
       }
       stopDemoLoop();
       stop();
-      await new Promise((r) => setTimeout(r, 400)); // let an in-flight evidence capture finish
+      await waitForEvidence(); // include every alert already being encoded before the report snapshots store state
       const store = storeRef.current;
       const origin = originRef.current;
       if (store.meta && origin !== null) {
@@ -1011,7 +1029,7 @@ export default function App() {
     } finally {
       setBuilding(false);
     }
-  }, [stop, stopDemoLoop, report]);
+  }, [stop, stopDemoLoop, report, recovered, waitForEvidence]);
   endSessionRef.current = endSession;
 
   /** Discard the session. A full wipe also resets consent and the speech choice, then returns to setup. */
@@ -1020,9 +1038,16 @@ export default function App() {
       stopDemoLoop();
       stop();
       setSelectedKey(null);
+      await waitForEvidence();
       stripRef.current.clear();
       latestFrameRef.current = null;
-      await storeRef.current.wipe();
+      try {
+        await storeRef.current.wipe();
+      } catch {
+        setError('WIPE FAILED. Stored data could not be removed from this device. Close other tabs using Fovea, then retry.');
+        setScreen('dashboard');
+        return;
+      }
       monRef.current.reset();
       originRef.current = null;
       engineRef.current.reset();
@@ -1043,14 +1068,14 @@ export default function App() {
       setSpeech({ status: 'idle' });
       if (resetChoices) {
         setSpeechEnabled(false);
-        setWebcamMirrored(false);
+        setSourceMirrored(false);
         setChecks(DEFAULT_CHECKS);
         setConsented(false);
         setSetupSource('webcam');
       }
       setScreen('setup');
     },
-    [stop, stopDemoLoop],
+    [stop, stopDemoLoop, waitForEvidence],
   );
   const wipe = useCallback(() => resetSession(true), [resetSession]);
 
@@ -1090,7 +1115,7 @@ export default function App() {
     } finally {
       setCheckingCamera(false);
     }
-  }, []);
+  }, [deviceId]);
 
   const toggleMute = useCallback(() => {
     const next = !audioRef.current.muted;
@@ -1231,8 +1256,8 @@ export default function App() {
           cameras={cameras}
           deviceId={deviceId}
           onDeviceChange={setDeviceId}
-          webcamMirrored={webcamMirrored}
-          onWebcamMirroredChange={setWebcamMirrored}
+          sourceMirrored={sourceMirrored}
+          onSourceMirroredChange={setSourceMirrored}
           cameraPermission={cameraPerm}
           micPermission={micPerm}
           checkingCamera={checkingCamera}
@@ -1398,16 +1423,16 @@ export default function App() {
                   </select>
                 </label>
               )}
-              {kind === 'webcam' && (
+              {kind !== null && (
                 <label className="flex items-center gap-1">
                   <input
                     type="checkbox"
                     className="h-4 w-4 accent-phosphor"
-                    checked={webcamMirrored}
+                    checked={sourceMirrored}
                     disabled={sourcesBlocked}
                     onChange={(e) => {
                       const mirrored = e.target.checked;
-                      setWebcamMirrored(mirrored);
+                      setSourceMirrored(mirrored);
                       void start('webcam', deviceId || undefined, mirrored);
                     }}
                   />

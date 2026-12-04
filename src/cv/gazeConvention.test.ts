@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
-// Read-only imports: they show what the tracker and the direction labels produce today, in the camera convention.
-import { classifyGaze, sideOf } from '../evidence/gazeLog';
-import { combinedGaze, headPose } from '../tracking/features';
+import { combinedGaze, headPose, normalizeHorizontal } from '../tracking/features';
 import {
   DEFAULT_DEAD_ZONE_NORMALIZED as DZ,
   horizontalDirection,
@@ -170,8 +168,7 @@ describe('horizontalDirection', () => {
   });
 });
 
-describe('what the app produces today is still in the camera convention', () => {
-  const base = { gazeSpreadH: 2, gazeSpreadV: 2 };
+describe('image-space measurements and explicit normalization', () => {
   const rotY = (deg: number) => {
     const a = (deg * Math.PI) / 180;
     return [Math.cos(a), 0, -Math.sin(a), 0, 0, 1, 0, 0, Math.sin(a), 0, Math.cos(a), 0, 0, 0, 0, 1];
@@ -192,18 +189,12 @@ describe('what the app produces today is still in the camera convention', () => 
     expect(toSubjectYaw(yaw, MIRRORED)).toBeCloseTo(20, 3);
   });
 
-  it('the existing direction labels already follow the subject view, for an unmirrored frame', () => {
-    for (const ah of [-30, -8, 8, 30]) {
-      expect(sideOf(ah, 0, base)).toBe(horizontalDirection(toSubjectX(ah, UNMIRRORED), 1));
-    }
-    expect(classifyGaze(8, 0, base)).toBe('left'); // ah > 0: toward the image right, the subject's left
-    expect(classifyGaze(-8, 0, base)).toBe('right');
-  });
-
-  it('those labels do NOT adapt to a mirrored frame: for one they would be reversed (the gap a follow-up must close)', () => {
-    // classifyGaze has no frameMirrored argument and assumes an unmirrored frame. For a mirrored frame the
-    // convention gives the opposite side.
-    expect(classifyGaze(8, 0, base)).not.toBe(horizontalDirection(toSubjectX(8, MIRRORED), 1));
-    expect(classifyGaze(-8, 0, base)).not.toBe(horizontalDirection(toSubjectX(-8, MIRRORED), 1));
+  it('normalizes mirrored and unmirrored source measurements before subject-view conversion', () => {
+    const unmirroredImageX = 8;
+    const mirroredImageX = -8;
+    const a = normalizeHorizontal(unmirroredImageX, false);
+    const b = normalizeHorizontal(mirroredImageX, true);
+    expect(a).toBe(b);
+    expect(toSubjectX(a, false)).toBe(toSubjectX(b, false));
   });
 });

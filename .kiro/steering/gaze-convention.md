@@ -27,13 +27,13 @@ A camera that faces the subject sees them as in a mirror. In an **unmirrored** c
 - `toSubjectPitch(pitch)` does nothing on purpose. Pitch is vertical and is never flipped.
 - `horizontalDirection(subjectX, deadZone)` returns `'left' | 'right' | 'center'` from a value that is already in subject view. `DEFAULT_DEAD_ZONE_NORMALIZED` (0.05) is a starting value for the -1..1 scale only. For degrees, pass a dead zone in degrees.
 - `frameMirrored` has **no default** and is **never auto-detected**. A missing or non-boolean value throws. Nothing in the pixels tells a mirrored frame from an unmirrored one.
-- The app applies no flip today: frames are analysed as the browser delivers them. A raw webcam frame is unmirrored (`false`). For a shared window it depends on what is shared (a remote participant's tile is normally unmirrored, a self-view often is mirrored), so the right value has to come from the user or the source, not from the code guessing.
+- The app does not flip pixels. It analyses frames as delivered, and normalizes horizontal values in `Tracker` when the user marks a source as mirrored. The same explicit setting is available for webcam and shared-video sources. A raw webcam is normally unmirrored (`false`); a shared self-view or virtual-camera scene may be mirrored, and the app never guesses from pixels or device names.
 
-## Status: not applied yet
+## Status: normalized image convention is applied
 
-**The values the app produces today are still in the camera convention.** `gx` (iris position), `ah` (combined horizontal angle) and `yaw` are positive toward the **right of the image**, which is the **subject's left**. `src/cv/gazeConvention.ts` defines and tests the convention, and **nothing calls it yet**. A follow-up has to apply the adapter at one boundary and update the consumers (detectors, demo, drawing, report) together. Until then, treat `gx`, `ah` and `yaw` as camera values.
+The production tracker normalizes mirrored source values in `src/tracking/tracker.ts`, using the explicit source setting. After that boundary, `gx`, `ah` and `yaw` use one **unmirrored image convention**: positive points toward image right, which is the subject's left. Detectors, evidence and reports consume that normalized convention. UI direction words convert it to the subject's own left/right; picture arrows convert back to source-image direction when the source was mirrored.
 
-What already follows the subject view: the `direction` labels produced by `classifyGaze`, `sideOf` and `describeGaze` in `src/evidence/gazeLog.ts` (`ah > 0` is reported as the subject's left), and the "subject's left / right" wording and plot orientation in the PDF. They assume an **unmirrored** frame and have no `frameMirrored` argument, so they would be reversed for a mirrored one. The tests in `src/cv/gazeConvention.test.ts` pin both facts.
+The pure helpers in `src/cv/gazeConvention.ts` define conversion from image convention to subject convention for the CV facade contract. The facade remains experimental and is not wired into `App.tsx`; it now passes the explicit mirroring choice into its tracker before processing.
 
 ## Rules for future changes
 
@@ -41,7 +41,7 @@ What already follows the subject view: the `direction` labels produced by `class
 2. When a new field holds a horizontal gaze or yaw value, say in its doc comment which view it is in.
 3. Do not mix views in one array, one chart or one comparison.
 4. Never flip pitch or any vertical value.
-5. Do not default or guess `frameMirrored`.
+5. Never infer mirroring from pixels or a device name. The UI starts from the ordinary unmirrored assumption (`false`) and must expose an explicit override before processing mirrored sources.
 
 ## Known issue (unverified): reading direction may be mirrored
 
@@ -57,10 +57,9 @@ State reviewed: `origin/feat/cv` at `a03897a` and `frontend/polish` at `dffd6a2`
 
 ### What the CV branch does
 
-- `gaze.x = -ah` and `gaze.y = av` (`src/cv/adapt/observation.ts` on `feat/cv`). `x > 0` is the subject's own right. It is documented in `docs/PR-cv-engine.md` ("Contract meaning change") and `.kiro/specs/cv-engine/design.md`, and the PR asks the frontend developer to approve that meaning.
-- It negates inline and assumes an unmirrored camera. It has no `frameMirrored` argument, and it does not import `src/cv/gazeConvention.ts`. Nothing imports that file.
-- `ah` itself stays in camera convention. `App.tsx` still uses the tracker directly, so the app's `gx` and `ah` are unchanged until the facade swap, which `docs/FACADE-SWAP-PLAN.md` puts after the demo.
-- The sign is derived from the code and is not checked on a real camera. The harness "Raw sign test" row is meant to confirm it.
+- `gaze.x = -ah` and `gaze.y = av` (`src/cv/adapt/observation.ts`). `x > 0` is the subject's own right. The facade now accepts `frameMirrored`, configures the tracker at start/restart, and receives `ah` normalized to the common unmirrored image convention before this subject-view conversion.
+- `App.tsx` still uses the tracker directly; the facade remains dormant until the separately documented swap. Both paths use the same explicit source-mirroring choice.
+- The sign is derived from code and deterministic tests, but still needs confirmation on a real camera. The harness "Raw sign test" row is meant to confirm it.
 
 ### The two `direction` vocabularies agree on sign but not on meaning
 
@@ -75,13 +74,13 @@ So a CV `left` is the frontend's away-to-the-left, and a frontend `left` is a CV
 
 ### Frontend labels, by convention
 
-- **Side words, subject's own view, assuming an unmirrored frame** (none takes a `frameMirrored` argument): the PDF direction bins LEFT, RIGHT, UP and DOWN, the statement that left and right are the subject's own, the plot labels SUBJECT'S LEFT and SUBJECT'S RIGHT, and the caption "toward the subject's left" or "right". No UI label names a side.
-- **Raw horizontal values in camera convention, with no sign legend:** `GAZE X` and `GAZE Y` in `TelemetryPanel` (`gx`, `gy`), the gaze trace in `EkgTrace` (`ah`) and the pupil offset in `IrisScope` (`gx`). They stay in camera convention until the facade swap.
+- **Side words, subject's own view:** the tracker first normalizes mirrored sources into the common unmirrored image convention. The PDF direction bins, subject-left/right plot labels and evidence captions then apply the established subject-view wording.
+- **Raw horizontal values in normalized image convention:** `GAZE X`/`GAZE Y`, the gaze trace and detector samples use the normalized unmirrored image convention. Iris Scope and picture arrows convert back to source-image direction when displaying mirrored pixels.
 - **Drawn on the picture, so image space on purpose:** the overlay vectors and the close-up arrow. In the PDF the arrow follows the picture while the caption is in the subject's view, so on an unmirrored webcam a gaze "toward the subject's left" points to the RIGHT of the picture.
 
 ### Open items
 
-1. **Where `gazeConvention.ts` lives.** `.kiro/steering/cv-module-boundaries.md` (on `feat/cv`) says the frontend may import only `src/cv/index.ts`, and that `src/cv` must not import `evidence`. The file is not exported from `index.ts`, and its test imports `../evidence/gazeLog`, which that rule forbids. Options: the CV developer exports it and uses it in `observation.ts`, or it moves to a frontend-owned folder with a test that checks it agrees with `observation.ts`, or it is removed.
-2. **`frameMirrored`.** Needs a source: a webcam is `false`, and for a shared window it cannot be known from the pixels.
-3. **`direction` meaning.** See the table above.
-4. **Reading direction.** See the known issue above. `docs/PR-cv-engine.md` raises the same suspicion independently. It is still not measured.
+1. **Facade status.** The CV facade exists and is tested but remains experimental; `App.tsx` still uses direct capture/tracking/fusion wiring until the swap plan is separately validated.
+2. **`frameMirrored`.** The UI exposes one explicit setting for webcam and shared-video pixels. The facade carries the same setting into `Tracker`; it is never inferred from pixels or device names.
+3. **`direction` meaning.** See the table above; the CV and evidence direction vocabularies remain distinct.
+4. **Reading direction.** See the known issue above. It is still not measured.

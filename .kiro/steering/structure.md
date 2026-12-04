@@ -16,6 +16,7 @@ src/
   tracking/   model loader, features (EAR, iris, head pose, gaze), blink, saccades, baseline, overlay, tracker
   detectors/  pure functions: reading, darting, blink spike, dwell, latency, claims and contradictions (+ *.test.ts)
   fusion/     config.ts, configStore.ts, fuse.ts (weights, smoothing, bands), alertGate.ts, engine.ts
+  cv/         experimental thin facade, adapters, mock engine and standalone debug harness; not yet wired into App
   speech/     SpeechRecognition wrapper (opt-in, auto-restart)
   evidence/   frame annotation, event store (memory + IndexedDB), image cap, plain-English explanations
   monitoring/ out-of-frame and possible-phone-use checks: pure modules (config, outOfFrame, phoneUse, monitor, incidents), the
@@ -29,9 +30,9 @@ src/
   main.tsx, index.css
 ```
 
-## There is no `src/cv/`
+## `src/cv/` status
 
-The camera, model, tracker and engine wiring lives in `src/App.tsx`, `src/capture/` and `src/tracking/`. No `src/cv/index.ts` facade exists. If the computer vision work is later moved behind one, update this file and the frontend-contract spec first, because the UI depends on the shapes documented there.
+`src/cv/` is an experimental thin facade over capture, tracking, detectors and fusion. It has a versioned draft contract, mock engine, tests and a standalone harness. The production application has **not** switched to it: `src/App.tsx` still owns capture, quality gating, monitoring, evidence and the live tracker/fusion wiring. See `docs/FACADE-SWAP-PLAN.md`. Until a separately validated swap, frontend code must not assume that importing the facade replaces the current App pipeline.
 
 ## Rules
 
@@ -43,7 +44,8 @@ The camera, model, tracker and engine wiring lives in `src/App.tsx`, `src/captur
   - `report` imports `evidence`, `fusion` and `theme`, and the incident wording and types from `monitoring`.
   - `monitoring` imports `detectors` (pure helpers only), `evidence` (gaze direction and the incident types) and `capture` (the face box type). It does not import `fusion` or `tracking`. The pure modules in it import nothing from `ui`, and take the detector config as an argument.
   - `demo` imports `detectors`, `fusion`, `tracking` and `theme`.
-  - `ui` imports the others, and takes shared types from `ui/contract.ts`.
+  - `cv` imports `capture`, `tracking`, `detectors`, `fusion`, and `demo` for the mock; only its debug harness imports `theme`.
+  - `ui` imports the others, and takes shared types from `ui/contract.ts`. Production UI does not use the CV facade yet.
 - `detectors` must stay free of DOM, clocks and imports from the other folders.
 - One spec per feature area; code folder names match spec names where possible.
 - Do not create new top-level folders without updating this file.
